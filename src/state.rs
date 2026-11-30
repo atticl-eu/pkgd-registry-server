@@ -16,42 +16,206 @@ pub struct AppState {
     pub db: PgPool,
 }
 
-#[derive(sqlx::FromRow)]
+#[derive(Clone, Debug)]
 pub struct AuthenticatedUser {
     pub id: i64, 
     pub username: String,
+    pub role: String,
+    pub badges: Vec<String>,
+    pub scopes: Vec<String>,
     pub tier: String,
-    #[sqlx(skip)]
+    pub is_pat: bool,
     pub token: String,
+    pub org_id: Option<i64>,
+}
+
+impl AuthenticatedUser {
+    pub fn has_scope(&self, scope: &str) -> bool {
+        if !self.is_pat {
+            return true;
+        }
+        self.scopes.iter().any(|s| s == scope || s == "admin")
+    }
+
+    pub fn is_admin(&self) -> bool {
+        self.role == "admin" || self.tier == "staff"
+    }
+
+    pub fn is_moderator_or_admin(&self) -> bool {
+        self.role == "admin" || self.role == "moderator" || self.tier == "staff"
+    }
 }
 
 pub struct OptionalAuthenticatedUser(pub Option<AuthenticatedUser>);
+
+fn extract_token_from_parts(parts: &Parts) -> Option<String> {
+    if let Some(auth_header) = parts.headers.get("Authorization")
+        .and_then(|h| h.to_str().ok())
+        .filter(|h| h.starts_with("Bearer "))
+    {
+        return Some(auth_header.trim_start_matches("Bearer ").trim().to_string());
+    }
+
+    // Fallback to cookie
+    if let Some(cookie_header) = parts.headers.get("Cookie").and_then(|h| h.to_str().ok()) {
+        for cookie in cookie_header.split(';') {
+            let parts: Vec<&str> = cookie.trim().splitn(2, '=').collect();
+            if parts.len() == 2 {
+                let name = parts[0].trim();
+                let value = parts[1].trim();
+                if name == "token" || name == "pkgd_token" || name == "session" {
+                    return Some(value.to_string());
+                }
+            }
+        }
+    }
+
+    None
+}
 
 impl FromRequestParts<Arc<AppState>> for AuthenticatedUser {
     type Rejection = StatusCode;
 
     async fn from_request_parts(parts: &mut Parts, state: &Arc<AppState>) -> Result<Self, Self::Rejection> {
-        let auth_header = parts.headers.get("Authorization")
-            .and_then(|h| h.to_str().ok())
-            .filter(|h| h.starts_with("Bearer "))
-            .ok_or(StatusCode::UNAUTHORIZED)?;
+        let token = extract_token_from_parts(parts).ok_or(StatusCode::UNAUTHORIZED)?;
 
-        let token = auth_header.trim_start_matches("Bearer ");
+        if token.starts_with("pkgd_pat_") {
+            let token_hash = crate::utils::hash_token(&token);
+            let user_opt = sqlx::query_as::<_, (i64, String, String, String, String, bool, String, Option<chrono::NaiveDateTime>, String)>(
+                "SELECT users.id, users.username, users.role, users.badges, users.tier, users.is_suspended, pat.scopes, pat.expires_at, pat.id
+                 FROM personal_access_tokens pat
+                 JOIN users ON users.id = pat.user_id
+                 WHERE pat.token_hash = $1"
+            )
+            .bind(&token_hash)
+            .fetch_optional(&state.db)
+            .await
+            .map_err(|e| {
+                tracing::error!("Database error during PAT authentication: {}", e);
+                StatusCode::INTERNAL_SERVER_ERROR
+            })?;
 
-        let mut user = sqlx::query_as::<_, AuthenticatedUser>(
-            "SELECT users.id, users.username, users.tier FROM api_tokens JOIN users ON users.id = api_tokens.user_id WHERE api_tokens.token = $1"
-        )
-        .bind(token)
-        .fetch_optional(&state.db)
-        .await
-        .map_err(|e| {
-            tracing::error!("Database error during authentication: {}", e);
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?
-        .ok_or(StatusCode::UNAUTHORIZED)?;
+            let (id, username, role, badges_str, tier, is_suspended, scopes_str, expires_at, pat_id) = 
+                user_opt.ok_or(StatusCode::UNAUTHORIZED)?;
 
-        user.token = token.to_string();
-        Ok(user)
+            if is_suspended {
+                tracing::warn!("Suspended user '{}' attempted access with PAT", username);
+                return Err(StatusCode::FORBIDDEN);
+            }
+
+            if let Some(exp) = expires_at {
+                if exp < chrono::Utc::now().naive_utc() {
+                    tracing::warn!("Expired PAT used by user '{}'", username);
+                    return Err(StatusCode::UNAUTHORIZED);
+                }
+            }
+
+            // Update last_used_at
+            let db_clone = state.db.clone();
+            tokio::spawn(async move {
+                let _ = sqlx::query("UPDATE personal_access_tokens SET last_used_at = CURRENT_TIMESTAMP WHERE id = $1")
+                    .bind(pat_id)
+                    .execute(&db_clone)
+                    .await;
+            });
+
+            let badges = crate::utils::parse_json_strings(&badges_str);
+            let scopes = crate::utils::parse_json_strings(&scopes_str);
+
+            Ok(AuthenticatedUser {
+                id,
+                username,
+                role,
+                badges,
+                scopes,
+                tier,
+                is_pat: true,
+                token,
+                org_id: None,
+            })
+        } else if token.starts_with("pkgd_org_") {
+            let token_hash = crate::utils::hash_token(&token);
+            let org_token_opt = sqlx::query_as::<_, (String, i64, String, String, Option<chrono::NaiveDateTime>)>(
+                "SELECT ot.id, ot.org_id, orgs.name, ot.scopes, ot.expires_at
+                 FROM organization_tokens ot
+                 JOIN organizations orgs ON orgs.id = ot.org_id
+                 WHERE ot.token_hash = $1"
+            )
+            .bind(&token_hash)
+            .fetch_optional(&state.db)
+            .await
+            .map_err(|e| {
+                tracing::error!("Database error during Org token authentication: {}", e);
+                StatusCode::INTERNAL_SERVER_ERROR
+            })?;
+
+            let (token_id, org_id, org_name, scopes_str, expires_at) = 
+                org_token_opt.ok_or(StatusCode::UNAUTHORIZED)?;
+
+            if let Some(exp) = expires_at {
+                if exp < chrono::Utc::now().naive_utc() {
+                    tracing::warn!("Expired Org token used for org '{}'", org_name);
+                    return Err(StatusCode::UNAUTHORIZED);
+                }
+            }
+
+            let db_clone = state.db.clone();
+            tokio::spawn(async move {
+                let _ = sqlx::query("UPDATE organization_tokens SET last_used_at = CURRENT_TIMESTAMP WHERE id = $1")
+                    .bind(token_id)
+                    .execute(&db_clone)
+                    .await;
+            });
+
+            let scopes = crate::utils::parse_json_strings(&scopes_str);
+
+            Ok(AuthenticatedUser {
+                id: 0,
+                username: format!("org:{}", org_name),
+                role: "maintainer".to_string(),
+                badges: vec![],
+                scopes,
+                tier: "member".to_string(),
+                is_pat: true,
+                token,
+                org_id: Some(org_id),
+            })
+        } else {
+            let user_opt = sqlx::query_as::<_, (i64, String, String, String, String, bool)>(
+                "SELECT users.id, users.username, users.role, users.badges, users.tier, users.is_suspended
+                 FROM api_tokens
+                 JOIN users ON users.id = api_tokens.user_id
+                 WHERE api_tokens.token = $1"
+            )
+            .bind(&token)
+            .fetch_optional(&state.db)
+            .await
+            .map_err(|e| {
+                tracing::error!("Database error during session authentication: {}", e);
+                StatusCode::INTERNAL_SERVER_ERROR
+            })?;
+
+            let (id, username, role, badges_str, tier, is_suspended) = user_opt.ok_or(StatusCode::UNAUTHORIZED)?;
+
+            if is_suspended {
+                tracing::warn!("Suspended user '{}' attempted access with session token", username);
+                return Err(StatusCode::FORBIDDEN);
+            }
+
+            let badges = crate::utils::parse_json_strings(&badges_str);
+
+            Ok(AuthenticatedUser {
+                id,
+                username,
+                role,
+                badges,
+                scopes: crate::models::VALID_SCOPES.iter().map(|&s| s.to_string()).collect(),
+                tier,
+                is_pat: false,
+                token,
+                org_id: None,
+            })
+        }
     }
 }
 

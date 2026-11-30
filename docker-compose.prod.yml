@@ -1,0 +1,10 @@
+# Optional production compose override for attaching to an external nginx reverse-proxy network
+# Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+services:
+  registry:
+    networks:
+      - nginx
+
+networks:
+  nginx:
+    external: true

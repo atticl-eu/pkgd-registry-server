@@ -5,15 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ username }}'s Profile | Registry</title>
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400,0..1,0" rel="stylesheet" />
     <style>
         :root { --atticl-purple: #8F5BFD; --atticl-black: #000; --atticl-gray: #121212; --atticl-border: #333; --atticl-white: #FFF; --atticl-text-muted: #A0A0A0;}
+        .material-symbols-rounded { font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20; vertical-align: middle; line-height: 1; user-select: none; }
+        .material-symbols-rounded.filled { font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 20; }
         body { font-family: 'Poppins', sans-serif; max-width: 900px; margin: 0 auto; padding: 20px; background-color: var(--atticl-black); color: var(--atticl-white); }
         
         nav { display: flex; justify-content: space-between; align-items: center; padding: 20px 0; border-bottom: 1px solid var(--atticl-border); margin-bottom: 40px; }
         .logo { font-size: 1.5rem; font-weight: 600; color: var(--atticl-purple); text-decoration: none; display: flex; align-items: center; gap: 8px; }
         .nav-links { display: flex; gap: 20px; align-items: center; }
-        .nav-links a { color: var(--atticl-white); text-decoration: none; font-weight: 600; transition: color 0.2s; cursor: pointer; }
+        .nav-links a { color: var(--atticl-white); text-decoration: none; font-weight: 600; transition: color 0.2s; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
         .nav-links a:hover { color: var(--atticl-purple); }
         .nav-links .primary-btn { background-color: var(--atticl-purple); padding: 8px 16px; border-radius: 5px; }
 
@@ -54,6 +56,40 @@
 
         .settings-btn { position: absolute; top: 20px; right: 20px; color: var(--atticl-text-muted); text-decoration: none; display: none; align-items: center; gap: 5px; font-size: 0.9rem; padding: 8px 15px; border: 1px solid var(--atticl-border); border-radius: 5px; transition: all 0.2s; }
         .settings-btn:hover { border-color: var(--atticl-purple); color: var(--atticl-white); }
+
+        .role-pill {
+            background: rgba(143, 91, 253, 0.2);
+            color: var(--atticl-purple);
+            border: 1px solid rgba(143, 91, 253, 0.4);
+            padding: 2px 10px;
+            border-radius: 9999px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+
+        .badge-icon-pill {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 28px;
+            height: 28px;
+            border-radius: 6px;
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--atticl-border);
+            cursor: default;
+            transition: border-color 0.2s;
+        }
+        .badge-icon-pill:hover { border-color: rgba(255, 255, 255, 0.25); }
+        .badge-icon-official { color: #8b5cf6; }
+        .badge-icon-partner { color: #10b981; }
+        .badge-icon-vendor { color: #f59e0b; }
+        .badge-icon-audited { color: #14b8a6; }
+        .badge-icon-contributor { color: #06b6d4; }
+        .badge-icon-supporter { color: #ec4899; }
+        .badge-icon-beta_tester, .badge-icon-beta-tester { color: #f97316; }
+        .badge-icon-organization { color: var(--atticl-purple); }
     </style>
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8351743174057100"
      crossorigin="anonymous"></script>
@@ -61,28 +97,54 @@
 <body>
 
     <nav>
-        <a href="/" class="logo"><span class="material-symbols-outlined">box</span> Registry</a>
+        <a href="/" class="logo"><span class="material-symbols-rounded">box</span> Registry</a>
         <div class="nav-links" id="auth-nav"></div>
     </nav>
 
     <div class="profile-header">
         <a href="/settings" class="settings-btn" id="edit-profile-btn">
-            <span class="material-symbols-outlined" style="font-size: 18px;">settings</span> Edit Profile
+            <span class="material-symbols-rounded" style="font-size: 18px;">settings</span> Edit Profile
         </a>
         
         <img src="{{ avatar_url }}" alt="{{ username }}" class="avatar">
         
         <div class="user-info">
-            <h1>
+            <h1 style="display: flex; align-items: center; flex-wrap: wrap; gap: 10px;">
                 {{ username }}
-                <span class="badge">{{ tier }}</span>
-                {% if is_verified or tier == "staff" %}
-                    <span class="material-symbols-outlined" style="color: var(--atticl-purple);">verified</span>
+                {% if is_verified or "verified" in badges %}
+                    <span class="material-symbols-rounded filled" style="color: var(--atticl-purple); font-size: 28px; vertical-align: middle;" title="Verified">verified</span>
+                {% endif %}
+                {% if role and role != "user" %}
+                    <span class="role-pill">{{ role }}</span>
                 {% endif %}
                 {% if is_suspended %}
                     <span class="badge" style="background: rgba(255, 0, 0, 0.15); color: #ff0000; border-color: rgba(255, 0, 0, 0.3);">Suspended</span>
                 {% endif %}
             </h1>
+
+            {% set has_other_badges = false %}
+            {% for b in badges %}{% if b != "verified" %}{% set_global has_other_badges = true %}{% endif %}{% endfor %}
+            {% if has_other_badges %}
+                <div class="badges-row" style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px;">
+                    {% for b in badges %}
+                        {% if b != "verified" %}
+                            {% set icon_name = "award_star" %}
+                            {% if b == "official" %}{% set icon_name = "workspace_premium" %}
+                            {% elif b == "partner" %}{% set icon_name = "handshake" %}
+                            {% elif b == "vendor" %}{% set icon_name = "storefront" %}
+                            {% elif b == "audited" %}{% set icon_name = "verified_user" %}
+                            {% elif b == "contributor" %}{% set icon_name = "code" %}
+                            {% elif b == "supporter" %}{% set icon_name = "favorite" %}
+                            {% elif b == "beta_tester" or b == "beta-tester" %}{% set icon_name = "science" %}
+                            {% elif b == "organization" %}{% set icon_name = "corporate_fare" %}
+                            {% endif %}
+                            <span class="badge-icon-pill badge-icon-{{ b }}" title="{{ b | replace(from='_', to=' ') | title }}">
+                                <span class="material-symbols-rounded filled" style="font-size: 18px;">{{ icon_name }}</span>
+                            </span>
+                        {% endif %}
+                    {% endfor %}
+                </div>
+            {% endif %}
             
             <p class="bio">
                 {% if bio %}
@@ -94,13 +156,13 @@
             
             <div class="social-links">
                 {% if github_url %}
-                    <a href="{{ github_url }}" target="_blank"><span class="material-symbols-outlined">link</span> GitHub</a>
+                    <a href="{{ github_url }}" target="_blank"><span class="material-symbols-rounded">link</span> GitHub</a>
                 {% endif %}
                 {% if twitter_url %}
-                    <a href="{{ twitter_url }}" target="_blank"><span class="material-symbols-outlined">link</span> Twitter</a>
+                    <a href="{{ twitter_url }}" target="_blank"><span class="material-symbols-rounded">link</span> Twitter</a>
                 {% endif %}
                 {% if website_url %}
-                    <a href="{{ website_url }}" target="_blank"><span class="material-symbols-outlined">language</span> Website</a>
+                    <a href="{{ website_url }}" target="_blank"><span class="material-symbols-rounded">language</span> Website</a>
                 {% endif %}
             </div>
         </div>
@@ -121,32 +183,56 @@
         </div>
     </div>
 
-    <h2 class="section-title"><span class="material-symbols-outlined">inventory_2</span> Published Packages</h2>
+    {% if organizations is defined and organizations | length > 0 %}
+        <h2 class="section-title"><span class="material-symbols-rounded">corporate_fare</span> Organizations</h2>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 35px;">
+            {% for org in organizations %}
+                <a href="/orgs/{{ org }}" style="display: inline-flex; align-items: center; gap: 8px; background: var(--atticl-gray); border: 1px solid var(--atticl-border); padding: 8px 14px; border-radius: 8px; color: var(--atticl-white); text-decoration: none; font-weight: 600; font-size: 0.9rem; transition: border-color 0.2s;">
+                    <span class="material-symbols-rounded" style="color: var(--atticl-purple); font-size: 18px;">corporate_fare</span>
+                    @{{ org }}
+                </a>
+            {% endfor %}
+        </div>
+    {% endif %}
+
+    {% if members is defined and members | length > 0 %}
+        <h2 class="section-title"><span class="material-symbols-rounded">group</span> Members</h2>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 35px;">
+            {% for m in members %}
+                <a href="/users/{{ m }}" style="display: inline-flex; align-items: center; gap: 8px; background: var(--atticl-gray); border: 1px solid var(--atticl-border); padding: 8px 14px; border-radius: 8px; color: var(--atticl-white); text-decoration: none; font-weight: 600; font-size: 0.9rem;">
+                    <span class="material-symbols-rounded" style="color: var(--atticl-purple); font-size: 18px;">person</span>
+                    {{ m }}
+                </a>
+            {% endfor %}
+        </div>
+    {% endif %}
+
+    <h2 class="section-title"><span class="material-symbols-rounded">inventory_2</span> Published Packages</h2>
     
     <div class="package-grid">
         {% if packages | length > 0 %}
             {% for pkg in packages %}
                 <a href="/packages/{{ pkg.name }}" class="package-card">
                     <span class="package-name">
-                        {{ pkg.name }}
+                        {{ pkg.namespace }}/{{ pkg.package_name }}
                         {% if pkg.is_verified %}
-                            <span class="material-symbols-outlined" style="color: var(--atticl-purple); font-size: 18px; vertical-align: middle; margin-left: 5px;">verified</span>
+                            <span class="material-symbols-rounded filled" style="color: var(--atticl-purple); font-size: 18px; vertical-align: middle; margin-left: 5px;">verified</span>
                         {% endif %}
 
                         {% if pkg.safety_status == "safe" %}
-                            <span class="material-symbols-outlined" style="color: #00ff00; font-size: 18px; vertical-align: middle;" title="Safe (Malware scan passed)">check_circle</span>
+                            <span class="material-symbols-rounded filled" style="color: #00ff00; font-size: 18px; vertical-align: middle;" title="Safe (Malware scan passed)">check_circle</span>
                         {% elif pkg.safety_status == "unsure" %}
-                            <span class="material-symbols-outlined" style="color: #ffaa00; font-size: 18px; vertical-align: middle;" title="Unsure (Manual review needed)">warning</span>
+                            <span class="material-symbols-rounded" style="color: #ffaa00; font-size: 18px; vertical-align: middle;" title="Unsure (Manual review needed)">warning</span>
                         {% elif pkg.safety_status == "malware" %}
-                            <span class="material-symbols-outlined" style="color: #ff0000; font-size: 18px; vertical-align: middle;" title="Blocked (Malware detected)">block</span>
+                            <span class="material-symbols-rounded" style="color: #ff0000; font-size: 18px; vertical-align: middle;" title="Blocked (Malware detected)">block</span>
                         {% endif %}
                     </span>
                     <div class="package-meta">
                         <span style="display: flex; align-items: center; gap: 4px;">
-                            <span class="material-symbols-outlined" style="font-size: 18px;">download</span>
+                            <span class="material-symbols-rounded" style="font-size: 18px;">download</span>
                             {{ pkg.downloads }}
                         </span>
-                        <span class="material-symbols-outlined" style="color: var(--atticl-purple);">arrow_forward</span>
+                        <span class="material-symbols-rounded" style="color: var(--atticl-purple);">arrow_forward</span>
                     </div>
                 </a>
             {% endfor %}
@@ -159,13 +245,33 @@
 
     <script>
         const username = localStorage.getItem('pkgd_username');
+        const token = localStorage.getItem('pkgd_token');
         const authNav = document.getElementById('auth-nav');
 
-        if (username) {
+        function renderAuthNav(isStaff) {
+            const staffLink = isStaff
+                ? `<a href="/dashboard" style="color: var(--atticl-purple);"><span class="material-symbols-rounded" style="font-size: 18px;">dashboard</span> Staff Dashboard</a>`
+                : '';
             authNav.innerHTML = `
-                <a href="/users/${username}">My Profile</a>
-                <a onclick="logout()" style="cursor: pointer;">Logout</a>
+                ${staffLink}
+                <a href="/users/${encodeURIComponent(username)}"><span class="material-symbols-rounded" style="font-size: 18px;">account_circle</span> My Profile</a>
+                <a onclick="logout()" style="cursor: pointer;"><span class="material-symbols-rounded" style="font-size: 18px;">logout</span> Logout</a>
             `;
+        }
+
+        if (username) {
+            renderAuthNav(localStorage.getItem('pkgd_is_staff') === 'true');
+            if (token) {
+                fetch('/api/v1/whoami', { headers: { 'Authorization': `Bearer ${token}` } })
+                    .then(r => r.ok ? r.json() : null)
+                    .then(me => {
+                        if (!me) return;
+                        const isStaff = me.role === 'admin' || me.role === 'moderator' || me.tier === 'staff';
+                        localStorage.setItem('pkgd_is_staff', isStaff ? 'true' : 'false');
+                        renderAuthNav(isStaff);
+                    })
+                    .catch(() => {});
+            }
             
             if (username === "{{ username }}") {
                 document.getElementById('edit-profile-btn').style.display = 'flex';
@@ -180,6 +286,7 @@
         function logout() {
             localStorage.removeItem('pkgd_token');
             localStorage.removeItem('pkgd_username');
+            localStorage.removeItem('pkgd_is_staff');
             window.location.href = '/';
         }
     </script>

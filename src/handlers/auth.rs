@@ -10,7 +10,8 @@ use crate::state::{AppState, AuthenticatedUser};
 use crate::models::{
     AuthRequest, AuthResponse, ApiLoginResponse, BioRequest, ProfileEditResponse,
     UpdateProfileRequest, UpdatePasswordRequest, CreateTokenRequest, TokenDisplay,
-    PublicKeyEntry, AddKeyRequest
+    PublicKeyEntry, AddKeyRequest, CreatePatRequest, PatResponse, PatListItem,
+    PatDisplay, WhoamiResponse,
 };
 use argon2::{
     password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
@@ -37,8 +38,22 @@ pub async fn register_handler(
         return (StatusCode::BAD_REQUEST, "Username cannot contain 'pkgd'.").into_response();
     }
 
+    if payload.username.eq_ignore_ascii_case("global") {
+        return (StatusCode::BAD_REQUEST, "Username 'global' is reserved.").into_response();
+    }
+
     if payload.password.len() < 8 || payload.password.len() > 128 {
         return (StatusCode::BAD_REQUEST, "Password must be between 8 and 128 characters.").into_response();
+    }
+
+    // Check if name is already reserved by an organization
+    let org_exists: Option<i64> = sqlx::query_scalar("SELECT id FROM organizations WHERE LOWER(name) = LOWER($1)")
+        .bind(&payload.username)
+        .fetch_optional(&state.db)
+        .await
+        .unwrap_or(None);
+    if org_exists.is_some() {
+        return (StatusCode::CONFLICT, "Username is already reserved by an organization.").into_response();
     }
 
     let salt = SaltString::generate(&mut OsRng);
@@ -104,8 +119,8 @@ pub async fn login_handler(
     Json(payload): Json<AuthRequest>,
 ) -> Result<Json<ApiLoginResponse>, StatusCode> {
     
-    let user_result = sqlx::query_as::<_, (i64, String)>(
-        "SELECT id, password_hash FROM users WHERE username = $1"
+    let user_result = sqlx::query_as::<_, (i64, String, bool)>(
+        "SELECT id, password_hash, is_suspended FROM users WHERE username = $1"
     )
     .bind(&payload.username)
     .fetch_optional(&state.db)
@@ -115,7 +130,12 @@ pub async fn login_handler(
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 
-    let (user_id, stored_hash) = user_result.ok_or(StatusCode::UNAUTHORIZED)?;
+    let (user_id, stored_hash, is_suspended) = user_result.ok_or(StatusCode::UNAUTHORIZED)?;
+
+    if is_suspended {
+        tracing::warn!("Suspended user '{}' attempted to log in", payload.username);
+        return Err(StatusCode::FORBIDDEN);
+    }
 
     let parsed_hash = PasswordHash::new(&stored_hash)
         .map_err(|e| {
@@ -219,11 +239,25 @@ pub async fn update_bio_handler(
     Ok((StatusCode::OK, "Bio updated successfully."))
 }
 
+fn is_valid_url(url_opt: &Option<String>) -> bool {
+    if let Some(url) = url_opt {
+        let trimmed = url.trim();
+        if !trimmed.is_empty() && !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
+            return false;
+        }
+    }
+    true
+}
+
 pub async fn update_profile_handler(
     State(state): State<Arc<AppState>>,
     user: AuthenticatedUser,
     Json(payload): Json<UpdateProfileRequest>,
 ) -> Result<impl IntoResponse, StatusCode> {
+    if !is_valid_url(&payload.avatar_url) || !is_valid_url(&payload.github_url) || !is_valid_url(&payload.twitter_url) || !is_valid_url(&payload.website_url) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+
     sqlx::query("UPDATE users SET bio = COALESCE($1, bio), avatar_url = COALESCE($2, avatar_url), github_url = $3, twitter_url = $4, website_url = $5 WHERE id = $6")
         .bind(payload.bio)
         .bind(payload.avatar_url)
@@ -356,6 +390,145 @@ pub async fn revoke_token_handler(
 
     Ok((StatusCode::OK, "Token revoked successfully."))
 }
+
+pub async fn whoami_handler(
+    user: AuthenticatedUser,
+) -> Result<Json<WhoamiResponse>, StatusCode> {
+    Ok(Json(WhoamiResponse {
+        username: user.username,
+        role: user.role,
+        badges: user.badges,
+        tier: user.tier,
+    }))
+}
+
+pub async fn list_v1_tokens_handler(
+    State(state): State<Arc<AppState>>,
+    user: AuthenticatedUser,
+) -> Result<Json<Vec<PatDisplay>>, StatusCode> {
+    let rows: Vec<PatListItem> = sqlx::query_as(
+        "SELECT id, name, token_prefix, scopes, expires_at, last_used_at, created_at
+         FROM personal_access_tokens
+         WHERE user_id = $1
+         ORDER BY created_at DESC"
+    )
+    .bind(user.id)
+    .fetch_all(&state.db)
+    .await
+    .map_err(|e| {
+        tracing::error!("Database error listing PATs: {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    let result: Vec<PatDisplay> = rows
+        .into_iter()
+        .map(|row| {
+            let scopes = crate::utils::parse_json_strings(&row.scopes);
+            PatDisplay {
+                id: row.id,
+                name: row.name,
+                token_prefix: row.token_prefix,
+                scopes,
+                expires_at: row.expires_at,
+                last_used_at: row.last_used_at,
+                created_at: row.created_at,
+            }
+        })
+        .collect();
+
+    Ok(Json(result))
+}
+
+pub async fn create_v1_token_handler(
+    State(state): State<Arc<AppState>>,
+    user: AuthenticatedUser,
+    Json(payload): Json<CreatePatRequest>,
+) -> Result<Json<PatResponse>, StatusCode> {
+    let random_str: String = rand::thread_rng()
+        .sample_iter(&Alphanumeric)
+        .take(32)
+        .map(char::from)
+        .collect();
+    let raw_token = format!("pkgd_pat_{}", random_str);
+    let token_prefix = raw_token[..13].to_string(); // e.g. "pkgd_pat_a1b2"
+    let token_hash = crate::utils::hash_token(&raw_token);
+
+    let id = format!("{:x}", md5::compute(format!("{}:{}", user.id, random_str)));
+
+    let valid_scopes = if payload.scopes.is_empty() {
+        vec!["publish".to_string()]
+    } else {
+        payload.scopes
+            .into_iter()
+            .filter(|s| crate::models::VALID_SCOPES.contains(&s.as_str()))
+            .collect()
+    };
+    let scopes_json = serde_json::to_string(&valid_scopes).unwrap_or_else(|_| "[]".to_string());
+
+    let expires_at = payload.expires_in_days.map(|days| {
+        chrono::Utc::now().naive_utc() + chrono::Duration::days(days)
+    });
+
+    let name = if payload.name.trim().is_empty() {
+        "CLI Token".to_string()
+    } else {
+        payload.name.trim().to_string()
+    };
+
+    let row: (String, String, String, String, Option<chrono::NaiveDateTime>, chrono::NaiveDateTime) = sqlx::query_as(
+        "INSERT INTO personal_access_tokens (id, user_id, name, token_prefix, token_hash, scopes, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING id, name, token_prefix, scopes, expires_at, created_at"
+    )
+    .bind(&id)
+    .bind(user.id)
+    .bind(&name)
+    .bind(&token_prefix)
+    .bind(&token_hash)
+    .bind(&scopes_json)
+    .bind(expires_at)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|e| {
+        tracing::error!("Database error creating PAT: {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    Ok(Json(PatResponse {
+        id: row.0,
+        name: row.1,
+        token: raw_token,
+        token_prefix: row.2,
+        scopes: valid_scopes,
+        expires_at: row.4,
+        created_at: row.5,
+    }))
+}
+
+pub async fn revoke_v1_token_handler(
+    State(state): State<Arc<AppState>>,
+    user: AuthenticatedUser,
+    Path(id): Path<String>,
+) -> Result<impl IntoResponse, StatusCode> {
+    let result = sqlx::query(
+        "DELETE FROM personal_access_tokens WHERE id = $1 AND user_id = $2"
+    )
+    .bind(&id)
+    .bind(user.id)
+    .execute(&state.db)
+    .await
+    .map_err(|e| {
+        tracing::error!("Database error revoking PAT: {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    if result.rows_affected() == 0 {
+        return Err(StatusCode::NOT_FOUND);
+    }
+
+    Ok((StatusCode::OK, "Token revoked successfully."))
+}
+
 
 pub async fn regenerate_token_handler(
     State(state): State<Arc<AppState>>,

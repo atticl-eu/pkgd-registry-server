@@ -11,15 +11,9 @@ pub struct ScanResult {
 
 pub fn scan_package(bytes: &[u8]) -> ScanResult {
     let mut threats = Vec::new();
-
-    // 1. Basic check for EICAR test string
-    // This is the standard string used to test if an AV is working.
     let eicar = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
-    if bytes.windows(eicar.len()).any(|window| window == eicar) {
-        threats.push("EICAR Test Signature detected".to_string());
-    }
 
-    // 2. Inspect tarball contents
+    // 1. Inspect tarball contents
     let tar = GzDecoder::new(bytes);
     let mut archive = Archive::new(tar);
 
@@ -27,11 +21,22 @@ pub fn scan_package(bytes: &[u8]) -> ScanResult {
         Ok(entries) => {
             for entry in entries {
                 if let Ok(mut file) = entry {
-                    let path = file.path().unwrap().to_path_buf();
+                    let path = match file.path() {
+                        Ok(p) => p.to_path_buf(),
+                        Err(e) => {
+                            threats.push(format!("Malformed file path in archive: {}", e));
+                            continue;
+                        }
+                    };
                     let path_str = path.to_string_lossy();
 
-                    // Check for suspicious extensions
-                    let suspicious_exts = [".exe", ".dll", ".so", ".dylib", ".bat", ".cmd", ".sh", ".vbs"];
+                    // Check for dangerous path traversal inside tar archive
+                    if path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+                        threats.push(format!("Malware/Exploit detected: Path traversal attempt in '{}'", path_str));
+                    }
+
+                    // Check for suspicious/dangerous non-Linux extensions
+                    let suspicious_exts = [".exe", ".dll", ".bat", ".cmd", ".vbs"];
                     for ext in suspicious_exts {
                         if path_str.ends_with(ext) {
                             threats.push(format!("Suspicious file extension found: {}", path_str));
@@ -41,6 +46,11 @@ pub fn scan_package(bytes: &[u8]) -> ScanResult {
                     // Scan file content for suspicious patterns
                     let mut content = Vec::new();
                     if let Ok(_) = file.read_to_end(&mut content) {
+                        // Check for EICAR in uncompressed content
+                        if content.windows(eicar.len()).any(|window| window == eicar) {
+                            threats.push(format!("EICAR Test Signature detected in {}", path_str));
+                        }
+
                         let suspicious_patterns = [
                             ("Reverse Shell pattern", vec!["/bin/sh -i", "/bin/bash -i", "nc -e /bin/sh"]),
                             ("Obfuscated code", vec!["eval(base64_decode", "eval(gzinflate", "exec(base64"]),
@@ -60,7 +70,6 @@ pub fn scan_package(bytes: &[u8]) -> ScanResult {
         }
         Err(e) => {
             warn!("Failed to read tarball for scanning: {}", e);
-            // If we can't read the tarball, it's suspicious or corrupted
             threats.push("Corrupted or invalid tarball structure".to_string());
         }
     }

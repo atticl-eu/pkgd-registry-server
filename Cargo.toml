@@ -3,6 +3,14 @@ name = "pkgd-registry-server"
 version = "2.0.0"
 edition = "2024"
 
+[lib]
+name = "pkgd_registry_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pkgd-registry-server"
+path = "src/main.rs"
+
 [dependencies]
 axum = { version = "0.8.9", features = ["multipart"] }
 tokio = { version = "1.0", features = ["full"] }
@@ -11,7 +19,7 @@ serde_json = "1.0"
 tera = "1.20"
 sha2 = "0.11.0"
 hex = "0.4"
-sqlx = { version = "0.7", features = ["postgres", "runtime-tokio", "tls-rustls", "macros", "chrono"] }
+sqlx = { version = "0.8", features = ["postgres", "runtime-tokio", "tls-rustls", "macros", "chrono"] }
 argon2 = { version = "0.5", features = ["std"] }
 rand = "0.8"
 semver = "1.0"
@@ -25,3 +33,4 @@ chrono = { version = "0.4.44", features = ["serde"] }
 md5 = "0.8.0"
 tar = "0.4"
 flate2 = "1.0"
+reqwest = { version = "0.13.4", default-features = false, features = ["rustls", "json"] }

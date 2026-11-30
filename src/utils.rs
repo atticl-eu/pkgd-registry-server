@@ -15,64 +15,41 @@ pub fn split_package_name(name: &str) -> (String, String) {
     ("@global".to_string(), name.to_string())
 }
 
+pub fn is_valid_package_name(name: &str) -> bool {
+    if name.is_empty() || name.len() > 100 {
+        return false;
+    }
+    if name.starts_with('@') {
+        let parts: Vec<&str> = name.split('/').collect();
+        if parts.len() != 2 {
+            return false;
+        }
+        let ns = parts[0].strip_prefix('@').unwrap_or("");
+        let pkg = parts[1];
+        !ns.is_empty() && is_valid_identifier(ns) && !pkg.is_empty() && is_valid_identifier(pkg)
+    } else {
+        is_valid_identifier(name)
+    }
+}
+
+pub fn is_valid_identifier(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+pub fn is_valid_filename(fname: &str) -> bool {
+    !fname.is_empty()
+        && !fname.contains('/')
+        && !fname.contains('\\')
+        && !fname.contains("..")
+        && fname.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.' || c == '@')
+}
+
 pub fn migrate_storage() {
     let storage_dir = std::path::Path::new("./storage");
     let packages_dir = storage_dir.join("packages");
     
     if !packages_dir.exists() {
         let _ = std::fs::create_dir_all(&packages_dir);
-    }
-
-    // 1. Migrate old flat files in ./storage to ./storage/packages/@global/name/version/
-    if let Ok(entries) = std::fs::read_dir(storage_dir) {
-        for entry in entries.filter_map(Result::ok) {
-            let path = entry.path();
-            let file_name = entry.file_name().into_string().unwrap_or_default();
-
-            if path.is_file() && (file_name.ends_with(".json") || file_name.ends_with(".tar.gz")) {
-                if let Some(idx) = file_name.rfind('-') {
-                    let name = &file_name[..idx];
-                    let rest = &file_name[idx+1..];
-                    
-                    let version = if file_name.ends_with(".json") {
-                        rest.strip_suffix(".json").unwrap_or(rest)
-                    } else {
-                        rest.strip_suffix(".tar.gz").unwrap_or(rest)
-                    };
-
-                    let target_dir = packages_dir.join("@global").join(name).join(version);
-                    let _ = std::fs::create_dir_all(&target_dir);
-
-                    let target_name = if file_name.ends_with(".json") { "package.json" } else { "package.tar.gz" };
-                    let target_path = target_dir.join(target_name);
-
-                    if let Err(e) = std::fs::rename(&path, &target_path) {
-                        eprintln!("Failed to migrate {}: {}", file_name, e);
-                    } else {
-                        println!("Migrated {} -> {:?}", file_name, target_path);
-                    }
-                }
-            }
-        }
-    }
-
-    // 2. Migrate existing packages in ./storage/packages/name to ./storage/packages/@global/name
-    if let Ok(entries) = std::fs::read_dir(&packages_dir) {
-        for entry in entries.filter_map(Result::ok) {
-            let path = entry.path();
-            let file_name = entry.file_name().into_string().unwrap_or_default();
-
-            if path.is_dir() && !file_name.starts_with('@') {
-                let target_dir = packages_dir.join("@global").join(&file_name);
-                let _ = std::fs::create_dir_all(packages_dir.join("@global"));
-                
-                if let Err(e) = std::fs::rename(&path, &target_dir) {
-                    eprintln!("Failed to migrate package directory {}: {}", file_name, e);
-                } else {
-                    println!("Migrated directory {} -> {:?}", file_name, target_dir);
-                }
-            }
-        }
     }
 }
 
@@ -165,3 +142,226 @@ pub fn get_latest_version(pkg_name: &str) -> Option<String> {
 
     versions.into_iter().max().map(|v| v.to_string())
 }
+
+pub fn hash_token(token: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(token.as_bytes());
+    hex::encode(hasher.finalize())
+}
+
+pub fn is_bucketed_for_canary(
+    package_id: &str,
+    channel_name: &str,
+    client_id_or_user_id: &str,
+    rollout_percent: i32,
+) -> bool {
+    if rollout_percent >= 100 {
+        return true;
+    }
+    if rollout_percent <= 0 {
+        return false;
+    }
+    use sha2::{Digest, Sha256};
+    let key = format!("{}:{}:{}", package_id, channel_name, client_id_or_user_id);
+    let mut hasher = Sha256::new();
+    hasher.update(key.as_bytes());
+    let hash = hasher.finalize();
+    let bucket = u32::from_be_bytes([hash[0], hash[1], hash[2], hash[3]]) % 100;
+    bucket < (rollout_percent as u32)
+}
+
+pub fn get_priority_badges(badges: &[String], limit: usize) -> Vec<String> {
+    use crate::models::BADGE_PRIORITY;
+    let mut sorted: Vec<String> = Vec::new();
+    for &p in BADGE_PRIORITY {
+        if badges.iter().any(|b| b == p) {
+            sorted.push(p.to_string());
+            if sorted.len() >= limit {
+                break;
+            }
+        }
+    }
+    for b in badges {
+        if !sorted.contains(b) && sorted.len() < limit {
+            sorted.push(b.clone());
+        }
+    }
+    sorted
+}
+
+pub fn parse_json_strings(s: &str) -> Vec<String> {
+    serde_json::from_str::<Vec<String>>(s).unwrap_or_default()
+}
+
+pub fn record_audit_log(
+    db: sqlx::PgPool,
+    actor_id: Option<i64>,
+    actor_name: impl Into<String>,
+    action: impl Into<String>,
+    target_type: impl Into<String>,
+    target_id: impl Into<String>,
+    details: impl Into<String>,
+) {
+    let actor_name = actor_name.into();
+    let action = action.into();
+    let target_type = target_type.into();
+    let target_id = target_id.into();
+    let details = details.into();
+
+    tokio::spawn(async move {
+        if let Err(e) = sqlx::query(
+            "INSERT INTO audit_logs (actor_id, actor_name, action, target_type, target_id, details)
+             VALUES ($1, $2, $3, $4, $5, $6)"
+        )
+        .bind(actor_id)
+        .bind(&actor_name)
+        .bind(&action)
+        .bind(&target_type)
+        .bind(&target_id)
+        .bind(&details)
+        .execute(&db)
+        .await
+        {
+            tracing::warn!("Failed to record audit log: {}", e);
+        }
+    });
+}
+
+pub fn extract_readme_from_tar_gz(tar_gz_path: &std::path::Path) -> Option<String> {
+    use flate2::read::GzDecoder;
+    use std::io::Read;
+    use tar::Archive;
+
+    let file = std::fs::File::open(tar_gz_path).ok()?;
+    let gz = GzDecoder::new(file);
+    let mut archive = Archive::new(gz);
+
+    let entries = archive.entries().ok()?;
+    for entry in entries.filter_map(Result::ok) {
+        let path = entry.path().ok()?;
+        let clean = path.to_string_lossy().trim_start_matches("./").to_string();
+        if clean.eq_ignore_ascii_case("README.md") || clean.eq_ignore_ascii_case("README") {
+            let mut content = String::new();
+            let mut limited = entry.take(64 * 1024); // Cap at 64KB
+            if limited.read_to_string(&mut content).is_ok() && !content.trim().is_empty() {
+                return Some(content);
+            }
+        }
+    }
+    None
+}
+
+pub fn find_package_readme(pkg_name: &str, version: &str) -> Option<String> {
+    let (ns, p) = split_package_name(pkg_name);
+    let candidates = [
+        std::path::PathBuf::from(format!("./storage/packages/{}/{}/{}", ns, p, version)),
+        std::path::PathBuf::from(format!("./storage/packages/{}/{}", pkg_name, version)),
+    ];
+
+    for dir in &candidates {
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.filter_map(Result::ok) {
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) == Some("gz")
+                    || path.to_string_lossy().ends_with(".tar.gz")
+                {
+                    if let Some(readme) = extract_readme_from_tar_gz(&path) {
+                        return Some(readme);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn dispatch_webhooks(
+    db: sqlx::PgPool,
+    package_name: impl Into<String>,
+    event: impl Into<String>,
+    actor: impl Into<String>,
+    details: impl Into<String>,
+) {
+    let package_name = package_name.into();
+    let event = event.into();
+    let actor = actor.into();
+    let details = details.into();
+
+    tokio::spawn(async move {
+        let (namespace, _) = split_package_name(&package_name);
+        let org_id: Option<i64> = if namespace.starts_with('@') && namespace != "@global" {
+            let org_slug = &namespace[1..];
+            sqlx::query_scalar("SELECT id FROM organizations WHERE LOWER(name) = LOWER($1)")
+                .bind(org_slug)
+                .fetch_optional(&db)
+                .await
+                .unwrap_or(None)
+        } else {
+            None
+        };
+
+        let hooks: Vec<(String, String, Option<String>)> = sqlx::query_as(
+            "SELECT url, events, secret FROM webhooks
+             WHERE package_id = $1 OR ($2::BIGINT IS NOT NULL AND org_id = $2)"
+        )
+        .bind(&package_name)
+        .bind(org_id)
+        .fetch_all(&db)
+        .await
+        .unwrap_or_default();
+
+        if hooks.is_empty() {
+            return;
+        }
+
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(5))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
+
+        for (url, events_json, secret) in hooks {
+            let events = parse_json_strings(&events_json);
+            if !events.is_empty() && !events.iter().any(|e| e == &event || e == "*") {
+                continue;
+            }
+            if !url.starts_with("https://") && !url.starts_with("http://") {
+                continue;
+            }
+
+            let is_discord = url.contains("discord.com/api/webhooks") || url.contains("discordapp.com/api/webhooks");
+            let body = if is_discord {
+                let desc = if details.is_empty() {
+                    format!("Triggered by **{}**", actor)
+                } else {
+                    format!("Triggered by **{}** — `{}`", actor, details)
+                };
+                serde_json::json!({
+                    "embeds": [{
+                        "title": format!("[pkgd] {} on {}", event, package_name),
+                        "description": desc,
+                        "color": 9395197
+                    }]
+                })
+            } else {
+                serde_json::json!({
+                    "event": event,
+                    "package": package_name,
+                    "actor": actor,
+                    "details": details,
+                    "timestamp": chrono::Utc::now().to_rfc3339()
+                })
+            };
+
+            let mut req = client.post(&url).json(&body);
+            if let Some(sec) = secret.filter(|s| !s.is_empty()) {
+                let sig_input = format!("{}:{}:{}", sec, event, package_name);
+                req = req.header("X-Pkgd-Signature", hash_token(&sig_input));
+            }
+            if let Err(e) = req.send().await {
+                tracing::warn!("Webhook delivery to '{}' failed: {}", url, e);
+            }
+        }
+    });
+}
+

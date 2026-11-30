@@ -7,27 +7,30 @@ RUN apk add --no-cache musl-dev pkgconfig openssl-dev gcc
 
 # Create a dummy project to cache dependencies
 COPY Cargo.toml Cargo.lock ./
-RUN mkdir src && echo "fn main() {}" > src/main.rs && cargo build --release && rm -rf src
+RUN mkdir src && echo "fn main() {}" > src/main.rs && touch src/lib.rs && \
+    cargo build --release && \
+    rm -rf src
 
-# Copy the actual source code and build the real binary
-COPY . .
-RUN cargo build --release
+# Copy only Rust source code and build the real binary
+COPY src ./src
+RUN touch src/lib.rs src/main.rs && cargo build --release
 
 # Runtime stage
 FROM alpine:latest
 WORKDIR /app
 
-# Install runtime dependencies including SSL and base libraries often needed by Rust
+# Install runtime dependencies
 RUN apk add --no-cache ca-certificates libgcc libstdc++ openssl
 
-# Copy binary from builder
+# Copy compiled binary from builder
 COPY --from=builder /app/target/release/pkgd-registry-server /usr/local/bin/
 
-# Copy templates directory which is required at runtime by Tera
-COPY --from=builder /app/templates /app/templates
+# Copy templates and install script directly into runtime stage so edits don't invalidate Rust build
+COPY templates /app/templates
+COPY install.sh /app/install.sh
 
-# Copy installation script
-COPY --from=builder /app/install.sh /app/install.sh
+# Ensure storage directory exists
+RUN mkdir -p /app/storage
 
 # Set default environment variables
 ENV DATABASE_URL="postgres://postgres:postgres@db:5432/pkgd_registry"

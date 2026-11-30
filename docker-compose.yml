@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   db:
     image: postgres:15-alpine
@@ -24,22 +22,22 @@ services:
     container_name: pkgd-registry
     restart: unless-stopped
     ports:
-      - "9999:9999"
+      - "${PORT:-9999}:9999"
     environment:
-      - DATABASE_URL=postgres://postgres:postgres@db:5432/pkgd_registry
-      - RUST_LOG=info,pkgd_registry_server=debug,tower_http=info
+      - DATABASE_URL=${DATABASE_URL:-postgres://postgres:postgres@db:5432/pkgd_registry}
+      - RUST_LOG=${RUST_LOG:-info,pkgd_registry_server=debug,tower_http=info}
+      - RUST_BACKTRACE=1
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     volumes:
       - registry_storage:/app/storage
+      - ./templates:/app/templates:ro
     networks:
       - internal
-      - nginx
 
 networks:
   internal:
-  nginx:
-    external: true
 
 volumes:
   registry_storage:

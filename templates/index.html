@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0,0" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400,0..1,0" rel="stylesheet" />
     
     <style>
         :root {
@@ -18,6 +18,16 @@
             --atticl-gray: #121212;
             --atticl-border: #333333;
             --atticl-text-muted: #A0A0A0;
+        }
+
+        .material-symbols-rounded {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+            vertical-align: middle;
+            line-height: 1;
+            user-select: none;
+        }
+        .material-symbols-rounded.filled {
+            font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 20;
         }
 
         body { 
@@ -32,7 +42,7 @@
 
         @media (max-width: 600px) {
             h1 { font-size: 1.8rem; }
-            h1 .material-symbols-outlined { font-size: 2rem; }
+            h1 .material-symbols-rounded { font-size: 2rem; }
             nav { flex-direction: column; gap: 15px; text-align: center; }
             .nav-links { font-size: 0.85rem; gap: 10px; }
             .search-box { flex-direction: column; }
@@ -42,17 +52,19 @@
         nav { display: flex; justify-content: space-between; align-items: center; padding: 10px 0 30px 0; margin-bottom: 20px; }
         .logo { font-size: 1.3rem; font-weight: 600; color: var(--atticl-purple); text-decoration: none; display: flex; align-items: center; gap: 8px; }
         .nav-links { display: flex; gap: 20px; align-items: center; }
-        .nav-links a { color: var(--atticl-white); text-decoration: none; font-weight: 600; transition: color 0.2s; cursor: pointer; font-size: 0.95rem; }
+        .nav-links a { color: var(--atticl-white); text-decoration: none; font-weight: 600; transition: color 0.2s; cursor: pointer; font-size: 0.95rem; display: inline-flex; align-items: center; gap: 6px; }
         .nav-links a:hover { color: var(--atticl-purple); }
         .nav-links .primary-btn { background-color: var(--atticl-purple); padding: 8px 16px; border-radius: 5px; }
         .nav-links .primary-btn:hover { color: var(--atticl-white); opacity: 0.9; }
 
         h1 { font-size: 2.5rem; text-align: center; margin-bottom: 5px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 12px; }
-        h1 .material-symbols-outlined { font-size: 2.8rem; color: var(--atticl-purple); }
+        h1 .material-symbols-rounded { font-size: 2.8rem; color: var(--atticl-purple); }
         p.subtitle { text-align: center; color: var(--atticl-text-muted); margin-bottom: 40px; font-weight: 400; }
 
         .search-box { display: flex; gap: 10px; width: 100%; margin-bottom: 40px;}
-        input { flex: 1; padding: 12px 16px; background-color: var(--atticl-gray); border: 1px solid var(--atticl-border); color: var(--atticl-white); border-radius: 5px; font-size: 1rem; font-family: 'Poppins', sans-serif; outline: none; transition: border-color 0.2s ease, box-shadow 0.2s ease; }
+        .search-input-wrap { position: relative; flex: 1; display: flex; align-items: center; }
+        .search-input-icon { position: absolute; left: 14px; color: var(--atticl-text-muted); font-size: 20px; pointer-events: none; }
+        input { flex: 1; width: 100%; padding: 12px 16px 12px 42px; background-color: var(--atticl-gray); border: 1px solid var(--atticl-border); color: var(--atticl-white); border-radius: 5px; font-size: 1rem; font-family: 'Poppins', sans-serif; outline: none; transition: border-color 0.2s ease, box-shadow 0.2s ease; }
         input::placeholder { color: #666666; }
         input:focus { border-color: var(--atticl-purple); box-shadow: 0 0 0 1px var(--atticl-purple); }
         
@@ -81,8 +93,41 @@
         .banner-title { font-weight: 600; margin-bottom: 5px; color: var(--atticl-white); }
         .banner-text { font-size: 0.9rem; color: var(--atticl-text-muted); }
         .install-command { background-color: var(--atticl-black); padding: 10px 15px; border-radius: 5px; border: 1px solid var(--atticl-border); font-family: monospace; display: flex; justify-content: space-between; align-items: center; margin-top: 10px; font-size: 0.85rem; }
-        .copy-icon { cursor: pointer; color: var(--atticl-text-muted); transition: color 0.2s; }
+        .copy-icon { cursor: pointer; color: var(--atticl-text-muted); transition: color 0.2s; font-size: 18px; }
         .copy-icon:hover { color: var(--atticl-purple); }
+
+        .pkg-icon-badge {
+            width: 42px;
+            height: 42px;
+            border-radius: 8px;
+            background-color: rgba(143, 91, 253, 0.12);
+            border: 1px solid rgba(143, 91, 253, 0.25);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--atticl-purple);
+            flex-shrink: 0;
+        }
+
+        .badge-pill {
+            display: inline-flex;
+            align-items: center;
+            padding: 2px 7px;
+            border-radius: 9999px;
+            font-size: 0.7rem;
+            font-weight: 600;
+            text-transform: capitalize;
+            letter-spacing: 0.02em;
+            vertical-align: middle;
+        }
+        .badge-official { background: #8b5cf6; color: #ffffff; }
+        .badge-verified { background: #3b82f6; color: #ffffff; }
+        .badge-partner { background: #10b981; color: #ffffff; }
+        .badge-vendor { background: #f59e0b; color: #000000; }
+        .badge-audited { background: #14b8a6; color: #ffffff; }
+        .badge-contributor { background: #06b6d4; color: #000000; }
+        .badge-supporter { background: #ec4899; color: #ffffff; }
+        .badge-beta_tester, .badge-beta-tester { background: #f97316; color: #ffffff; }
     </style>
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8351743174057100"
      crossorigin="anonymous"></script>
@@ -90,67 +135,78 @@
 <body>
 
     <nav>
-        <a href="/" class="logo"><span class="material-symbols-outlined">box</span> Registry</a>
+        <a href="/" class="logo"><span class="material-symbols-rounded">box</span> Registry</a>
         <div class="nav-links" id="auth-nav">
             </div>
     </nav>
 
-    <h1><span class="material-symbols-outlined">inventory_2</span> Package Registry</h1>
+    <h1><span class="material-symbols-rounded">inventory_2</span> Package Registry</h1>
     <p class="subtitle">The open-source registry for our custom package manager</p>
     
     <div class="banner">
-        <span class="material-symbols-outlined banner-icon">terminal</span>
+        <span class="material-symbols-rounded banner-icon">terminal</span>
         <div class="banner-content">
             <div class="banner-title">Install pkgd on Linux</div>
             <div class="banner-text">Run this command to install the CLI and start managing packages:</div>
             <div class="install-command">
                 <span id="install-cmd">curl -fsSL https://pkgd.atticl.com/install.sh | bash</span>
-                <span class="material-symbols-outlined copy-icon" onclick="copyInstallCmd()">content_copy</span>
+                <span class="material-symbols-rounded copy-icon" id="copy-install-btn" onclick="copyInstallCmd()">content_copy</span>
             </div>
         </div>
     </div>
     <div class="search-container">
         <form onsubmit="event.preventDefault(); window.location.href='/packages/' + document.getElementById('pkg').value;">
             <div class="search-box">
-                <input type="text" id="pkg" placeholder="Search packages (e.g., dummy)..." required autocomplete="off">
-                <button type="submit"><span class="material-symbols-outlined">search</span> Go</button>
+                <div class="search-input-wrap">
+                    <span class="material-symbols-rounded search-input-icon">search</span>
+                    <input type="text" id="pkg" placeholder="Search packages (e.g., dummy)..." required autocomplete="off">
+                </div>
+                <button type="submit"><span class="material-symbols-rounded" style="font-size: 20px;">arrow_forward</span> Go</button>
             </div>
         </form>
         <div id="search-results"></div>
     </div>
 
-    <h3 style="margin-top: 40px; margin-bottom: 15px; border-bottom: 1px solid var(--atticl-border); padding-bottom: 10px;">Recently Published</h3>
+    <h3 style="margin-top: 40px; margin-bottom: 15px; border-bottom: 1px solid var(--atticl-border); padding-bottom: 10px; display: flex; align-items: center; gap: 8px;">
+        <span class="material-symbols-rounded" style="color: var(--atticl-purple); font-size: 22px;">new_releases</span>
+        Recently Published
+    </h3>
     
     {% if packages | length > 0 %}
         {% for pkg in packages %}
-            <div class="card" style="display: flex; justify-content: space-between; align-items: center;">
-                <div>
-                    <a href="/packages/{{ pkg.name }}" class="pkg-name">
-                        {{ pkg.name }} 
-                        {% if pkg.is_verified %}
-                            <span class="material-symbols-outlined" style="color: var(--atticl-purple); font-size: 18px; vertical-align: middle;">verified</span>
-                        {% endif %}
-                        
-                        {% if pkg.safety_status == "safe" %}
-                            <span class="material-symbols-outlined" style="color: #00ff00; font-size: 18px; vertical-align: middle;" title="Safe (Malware scan passed)">check_circle</span>
-                        {% elif pkg.safety_status == "unsure" %}
-                            <span class="material-symbols-outlined" style="color: #ffaa00; font-size: 18px; vertical-align: middle;" title="Unsure (Manual review needed)">warning</span>
-                        {% elif pkg.safety_status == "malware" %}
-                            <span class="material-symbols-outlined" style="color: #ff0000; font-size: 18px; vertical-align: middle;" title="Blocked (Malware detected)">block</span>
-                        {% endif %}
+            <div class="card" style="display: flex; justify-content: space-between; align-items: center; gap: 16px;">
+                <div style="display: flex; align-items: center; gap: 16px; min-width: 0;">
+                    <div class="pkg-icon-badge">
+                        <span class="material-symbols-rounded" style="font-size: 22px;">deployed_code</span>
+                    </div>
+                    <div>
+                        <a href="/packages/{{ pkg.name }}" class="pkg-name">
+                            {{ pkg.namespace }}/{{ pkg.package_name }} 
+                            {% if pkg.is_verified %}
+                                <span class="material-symbols-rounded filled" style="color: var(--atticl-purple); font-size: 18px; vertical-align: middle;">verified</span>
+                            {% endif %}
+                            
+                            {% if pkg.safety_status == "safe" %}
+                                <span class="material-symbols-rounded filled" style="color: #00ff00; font-size: 18px; vertical-align: middle;" title="Safe (Malware scan passed)">check_circle</span>
+                            {% elif pkg.safety_status == "unsure" %}
+                                <span class="material-symbols-rounded" style="color: #ffaa00; font-size: 18px; vertical-align: middle;" title="Unsure (Manual review needed)">warning</span>
+                            {% elif pkg.safety_status == "malware" %}
+                                <span class="material-symbols-rounded" style="color: #ff0000; font-size: 18px; vertical-align: middle;" title="Blocked (Malware detected)">block</span>
+                            {% endif %}
 
-                        <span style="color: var(--atticl-text-muted); font-size: 0.9rem; font-weight: 400;">v{{ pkg.version }}</span>
-                    </a>
-                    <div class="pkg-author">
-                        by <a href="/users/{{ pkg.author }}">{{ pkg.author }}</a>
-                        {% if pkg.is_author_verified %}
-                            <span class="material-symbols-outlined" style="color: var(--atticl-purple); font-size: 14px; vertical-align: middle;" title="Verified Author">verified</span>
-                        {% endif %}
+                            <span style="color: var(--atticl-text-muted); font-size: 0.9rem; font-weight: 400;">v{{ pkg.version }}</span>
+                        </a>
+                        <div class="pkg-author" style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 4px;">
+                            <span>by <a href="/users/{{ pkg.author }}">{{ pkg.author }}</a></span>
+                            {% if pkg.is_author_verified or "verified" in pkg.author_badges %}
+                                <span class="material-symbols-rounded filled" style="color: var(--atticl-purple); font-size: 16px; vertical-align: middle;" title="Verified Author">verified</span>
+                            {% endif %}
+                        </div>
                     </div>
                 </div>
-                <div style="text-align: right; color: var(--atticl-text-muted); font-size: 0.85rem;">
+                <div style="text-align: right; color: var(--atticl-text-muted); font-size: 0.85rem; flex-shrink: 0;">
                     <div style="display: flex; align-items: center; gap: 4px; justify-content: flex-end;">
-                        <span class="material-symbols-outlined" style="font-size: 16px;">download</span>
+                        <span class="material-symbols-rounded" style="font-size: 16px;">download</span>
                         {{ pkg.downloads }}
                     </div>
                 </div>
@@ -163,13 +219,33 @@
     <script>
         
         const username = localStorage.getItem('pkgd_username');
+        const token = localStorage.getItem('pkgd_token');
         const authNav = document.getElementById('auth-nav');
 
-        if (username) {
+        function renderAuthNav(isStaff) {
+            const staffLink = isStaff
+                ? `<a href="/dashboard" style="color: var(--atticl-purple);"><span class="material-symbols-rounded" style="font-size: 18px;">dashboard</span> Staff Dashboard</a>`
+                : '';
             authNav.innerHTML = `
-                <a href="/users/${username}">My Profile</a>
-                <a onclick="logout()">Logout</a>
+                ${staffLink}
+                <a href="/users/${encodeURIComponent(username)}"><span class="material-symbols-rounded" style="font-size: 18px;">account_circle</span> My Profile</a>
+                <a onclick="logout()"><span class="material-symbols-rounded" style="font-size: 18px;">logout</span> Logout</a>
             `;
+        }
+
+        if (username) {
+            renderAuthNav(localStorage.getItem('pkgd_is_staff') === 'true');
+            if (token) {
+                fetch('/api/v1/whoami', { headers: { 'Authorization': `Bearer ${token}` } })
+                    .then(r => r.ok ? r.json() : null)
+                    .then(me => {
+                        if (!me) return;
+                        const isStaff = me.role === 'admin' || me.role === 'moderator' || me.tier === 'staff';
+                        localStorage.setItem('pkgd_is_staff', isStaff ? 'true' : 'false');
+                        renderAuthNav(isStaff);
+                    })
+                    .catch(() => {});
+            }
         } else {
             authNav.innerHTML = `
                 <a href="/login">Login</a>
@@ -180,13 +256,22 @@
         function logout() {
             localStorage.removeItem('pkgd_token');
             localStorage.removeItem('pkgd_username');
+            localStorage.removeItem('pkgd_is_staff');
             window.location.reload();
         }
 
+        let copyTimeout;
         function copyInstallCmd() {
             const cmd = document.getElementById('install-cmd').innerText;
+            const btn = document.getElementById('copy-install-btn');
             navigator.clipboard.writeText(cmd);
-            alert('Command copied to clipboard!');
+            btn.textContent = 'check';
+            btn.style.color = '#10B981';
+            clearTimeout(copyTimeout);
+            copyTimeout = setTimeout(() => {
+                btn.textContent = 'content_copy';
+                btn.style.color = '';
+            }, 2000);
         }
 
         const input = document.getElementById('pkg');
@@ -204,16 +289,39 @@
                 const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
                 const packages = await res.json();
                 
+                resultsBox.innerHTML = '';
                 if (packages.length > 0) {
-                    resultsBox.innerHTML = packages.map(pkg => `
-                        <a href="/packages/${pkg.name}" class="result-item">
-                            <span class="result-name">${pkg.name} <small style="color:#666">v${pkg.version}</small></span>
-                            <span class="result-desc">${pkg.description}</span>
-                        </a>
-                    `).join('');
+                    for (const pkg of packages) {
+                        const a = document.createElement('a');
+                        a.href = `/packages/${encodeURI(pkg.name)}`;
+                        a.className = 'result-item';
+
+                        const nameSpan = document.createElement('span');
+                        nameSpan.className = 'result-name';
+                        nameSpan.textContent = pkg.name + ' ';
+
+                        const versionSmall = document.createElement('small');
+                        versionSmall.style.color = '#666';
+                        versionSmall.textContent = `v${pkg.version}`;
+                        nameSpan.appendChild(versionSmall);
+
+                        const descSpan = document.createElement('span');
+                        descSpan.className = 'result-desc';
+                        descSpan.textContent = pkg.description || '';
+
+                        a.appendChild(nameSpan);
+                        a.appendChild(descSpan);
+                        resultsBox.appendChild(a);
+                    }
                     resultsBox.style.display = 'block';
                 } else {
-                    resultsBox.innerHTML = `<div class="result-item"><span class="result-desc">No packages found for "${query}"</span></div>`;
+                    const noResult = document.createElement('div');
+                    noResult.className = 'result-item';
+                    const descSpan = document.createElement('span');
+                    descSpan.className = 'result-desc';
+                    descSpan.textContent = `No packages found for "${query}"`;
+                    noResult.appendChild(descSpan);
+                    resultsBox.appendChild(noResult);
                     resultsBox.style.display = 'block';
                 }
             } catch (err) {

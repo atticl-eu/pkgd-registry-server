@@ -1,6 +1,6 @@
 use axum::{
     extract::{Path, State},
-    response::{Html, IntoResponse, Response, Redirect},
+    response::{Html, IntoResponse, Response},
 };
 use std::sync::Arc;
 use tera::Context;
@@ -8,7 +8,7 @@ use tracing::error;
 use crate::state::AppState;
 use crate::error::AppError;
 use crate::models::{PackageDisplay, PackageManifest, ProfilePackage};
-use crate::utils::{get_latest_version, get_all_versions, split_package_name};
+use crate::utils::{get_latest_version, get_all_versions, split_package_name, is_valid_package_name};
 use md5;
 
 pub async fn home_handler(State(state): State<Arc<AppState>>) -> Result<Html<String>, AppError> {
@@ -32,6 +32,17 @@ pub async fn home_handler(State(state): State<Arc<AppState>>) -> Result<Html<Str
                         .flatten()
                         .unwrap_or(false);
 
+                    let author_badges_raw: Option<String> = sqlx::query_scalar("SELECT badges FROM users WHERE username = $1")
+                        .bind(&pkg.author)
+                        .fetch_optional(&state.db)
+                        .await
+                        .ok()
+                        .flatten();
+                    let author_badges = author_badges_raw
+                        .map(|s| crate::utils::parse_json_strings(&s))
+                        .unwrap_or_default();
+                    let top_badges = crate::utils::get_priority_badges(&author_badges, 3);
+
                     let (namespace, package_name) = split_package_name(&pkg.name);
                     packages.push(PackageDisplay {
                         name: pkg.name.clone(),
@@ -40,6 +51,7 @@ pub async fn home_handler(State(state): State<Arc<AppState>>) -> Result<Html<Str
                         version: pkg.version.clone(),
                         description: pkg.description.as_deref().unwrap_or("").to_string(),
                         author: pkg.author.as_deref().unwrap_or("").to_string(),
+                        author_badges: top_badges,
                         downloads,
                         is_verified,
                         is_author_verified,
@@ -60,6 +72,7 @@ pub async fn home_handler(State(state): State<Arc<AppState>>) -> Result<Html<Str
                     version: pkg.version.clone(),
                     description: pkg.description.as_deref().unwrap_or("").to_string(),
                     author: pkg.author.as_deref().unwrap_or("").to_string(),
+                    author_badges: Vec::new(),
                     downloads: 0,
                     is_verified: false,
                     is_author_verified: false,
@@ -116,15 +129,15 @@ pub async fn user_profile_web_handler(
     Path(username): Path<String>,
     State(state): State<Arc<AppState>>,
 ) -> Result<Response, AppError> {
-    let user_record: Option<(i64, String, String, String, Option<String>, Option<String>, Option<String>, Option<String>, bool, bool)> = sqlx::query_as(
-        "SELECT id, username, tier, bio, avatar_url, github_url, twitter_url, website_url, is_verified, is_suspended FROM users WHERE username = $1"
+    let user_record: Option<(i64, String, String, String, String, String, Option<String>, Option<String>, Option<String>, Option<String>, bool, bool)> = sqlx::query_as(
+        "SELECT id, username, role, badges, tier, bio, avatar_url, github_url, twitter_url, website_url, is_verified, is_suspended FROM users WHERE username = $1"
     )
     .bind(&username)
     .fetch_optional(&state.db)
     .await
     .map_err(|_| AppError::InternalError("Database error".to_string()))?;
 
-    let (user_id, user_username, user_tier, user_bio, avatar_url, github_url, twitter_url, website_url, is_verified, is_suspended) = match user_record {
+    let (user_id, user_username, user_role, user_badges_str, user_tier, user_bio, avatar_url, github_url, twitter_url, website_url, is_verified, is_suspended) = match user_record {
         Some(u) => u,
         None => return Ok(AppError::NotFound.into_response()),
     };
@@ -157,18 +170,115 @@ pub async fn user_profile_web_handler(
         });
     }
 
+    let badges = crate::utils::parse_json_strings(&user_badges_str);
+
+    let safe_url = |u: Option<String>| u.filter(|s| s.starts_with("https://") || s.starts_with("http://"));
     let mut context = Context::new();
     context.insert("username", &user_username);
+    context.insert("role", &user_role);
+    context.insert("badges", &badges);
     context.insert("tier", &user_tier);
     context.insert("bio", &user_bio);
     context.insert("avatar_url", &avatar_url.unwrap_or_else(|| format!("https://www.gravatar.com/avatar/{:x}?d=identicon", md5::compute(user_username.to_lowercase()))));
-    context.insert("github_url", &github_url);
-    context.insert("twitter_url", &twitter_url);
-    context.insert("website_url", &website_url);
+    context.insert("github_url", &safe_url(github_url));
+    context.insert("twitter_url", &safe_url(twitter_url));
+    context.insert("website_url", &safe_url(website_url));
     context.insert("is_verified", &is_verified);
     context.insert("is_suspended", &is_suspended);
     context.insert("packages", &packages);
     context.insert("total_downloads", &total_downloads);
+
+    let organizations: Vec<String> = sqlx::query_scalar(
+        "SELECT o.name
+         FROM organizations o
+         JOIN organization_members om ON om.org_id = o.id
+         WHERE om.user_id = $1
+         ORDER BY o.name ASC"
+    )
+    .bind(user_id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+    context.insert("organizations", &organizations);
+
+    let html_content = state.tera.render("profile.html", &context)?;
+    Ok(Html(html_content).into_response())
+}
+
+pub async fn org_profile_web_handler(
+    Path(name): Path<String>,
+    State(state): State<Arc<AppState>>,
+) -> Result<Response, AppError> {
+    let clean_name = name.trim_start_matches('@');
+    let org_row: Option<(i64, String, String, String, Option<String>, Option<String>, bool)> = sqlx::query_as(
+        "SELECT id, name, display_name, bio, avatar_url, website_url, is_verified FROM organizations WHERE LOWER(name) = LOWER($1)"
+    )
+    .bind(clean_name)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|_| AppError::InternalError("Database error".to_string()))?;
+
+    let (org_id, org_name, display_name, bio, avatar_url, website_url, is_verified) = match org_row {
+        Some(o) => o,
+        None => return Ok(AppError::NotFound.into_response()),
+    };
+
+    let db_packages: Vec<(String, String, i64, bool, String)> = sqlx::query_as(
+        "SELECT name, COALESCE(package_name, name), downloads, is_verified, safety_status
+         FROM packages
+         WHERE namespace = $1
+         ORDER BY downloads DESC"
+    )
+    .bind(format!("@{}", org_name))
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let mut packages = Vec::new();
+    let mut total_downloads: i64 = 0;
+    for (full_name, pkg_name, downloads, is_pkg_verified, safety_status) in db_packages {
+        let (namespace, _) = split_package_name(&full_name);
+        total_downloads += downloads;
+        packages.push(ProfilePackage { 
+            name: full_name, 
+            namespace,
+            package_name: pkg_name,
+            downloads,
+            is_verified: is_pkg_verified,
+            safety_status,
+        });
+    }
+
+    let members: Vec<String> = sqlx::query_scalar(
+        "SELECT u.username FROM organization_members om JOIN users u ON u.id = om.user_id WHERE om.org_id = $1 ORDER BY CASE om.role WHEN 'owner' THEN 1 WHEN 'admin' THEN 2 WHEN 'maintainer' THEN 3 ELSE 4 END, u.username ASC"
+    )
+    .bind(org_id)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let mut badges = Vec::new();
+    if is_verified {
+        badges.push("verified".to_string());
+    }
+    badges.push("organization".to_string());
+
+    let mut context = Context::new();
+    context.insert("username", &format!("@{}", org_name));
+    context.insert("display_name", &display_name);
+    context.insert("role", &"Organization".to_string());
+    context.insert("badges", &badges);
+    context.insert("tier", &"Organization".to_string());
+    context.insert("bio", &bio);
+    context.insert("avatar_url", &avatar_url.unwrap_or_else(|| format!("https://www.gravatar.com/avatar/{:x}?d=identicon", md5::compute(org_name.to_lowercase()))));
+    context.insert("github_url", &None::<String>);
+    context.insert("twitter_url", &None::<String>);
+    context.insert("website_url", &website_url);
+    context.insert("is_verified", &is_verified);
+    context.insert("is_suspended", &false);
+    context.insert("packages", &packages);
+    context.insert("total_downloads", &total_downloads);
+    context.insert("members", &members);
 
     let html_content = state.tera.render("profile.html", &context)?;
     Ok(Html(html_content).into_response())
@@ -221,8 +331,17 @@ pub async fn package_web_handler(
         (path.as_str(), None)
     };
 
+    if !is_valid_package_name(name) {
+        return Err(AppError::NotFound);
+    }
+
     let version = match version {
-        Some(v) => v.to_string(),
+        Some(v) => {
+            if semver::Version::parse(v).is_err() {
+                return Err(AppError::NotFound);
+            }
+            v.to_string()
+        }
         None => get_latest_version(name).ok_or(AppError::NotFound)?,
     };
 
@@ -236,22 +355,70 @@ pub async fn package_web_handler(
     let raw_json = std::fs::read_to_string(manifest_path)?;
     let manifest: PackageManifest = serde_json::from_str(&raw_json)?;
 
-    let db_pkg: (i64, bool, String) = sqlx::query_as("SELECT downloads, is_verified, safety_status FROM packages WHERE name = $1")
+    let db_pkg: (i64, bool, String, bool, String) = sqlx::query_as(
+        "SELECT downloads, is_verified, safety_status, COALESCE(is_deprecated, FALSE), COALESCE(deprecation_message, '') FROM packages WHERE name = $1"
+    )
         .bind(name)
         .fetch_optional(&state.db)
         .await
         .map_err(|e| AppError::InternalError(e.to_string()))?
-        .unwrap_or((0, false, "safe".to_string()));
+        .unwrap_or((0, false, "safe".to_string(), false, String::new()));
 
     let versions = get_all_versions(name);
 
+    let author_badges_raw: Option<String> = if let Some(ref author_name) = manifest.author {
+        sqlx::query_scalar("SELECT badges FROM users WHERE username = $1")
+            .bind(author_name)
+            .fetch_optional(&state.db)
+            .await
+            .ok()
+            .flatten()
+    } else {
+        None
+    };
+    let author_badges = author_badges_raw
+        .map(|s| crate::utils::parse_json_strings(&s))
+        .unwrap_or_default();
+    let top_author_badges = crate::utils::get_priority_badges(&author_badges, 3);
+
+    let channels: Vec<crate::models::PackageChannel> = sqlx::query_as(
+        "SELECT id, package_id, name, visibility, enrollment_mode, rollout_percent, target_version, created_at, updated_at
+         FROM package_channels
+         WHERE package_id = $1 AND visibility != 'private'
+         ORDER BY id ASC"
+    )
+    .bind(name)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let yanked_versions: Vec<String> = sqlx::query_scalar(
+        "SELECT version FROM package_yanks WHERE package_name = $1"
+    )
+    .bind(name)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+    let is_yanked = yanked_versions.contains(&manifest.version);
+    let readme = crate::utils::find_package_readme(&manifest.name, &manifest.version);
+
+    let display_name = format!("{}/{}", namespace, pkg_name);
+
     let mut context = Context::new();
     context.insert("manifest", &manifest);
+    context.insert("display_name", &display_name);
     context.insert("raw_json", &raw_json);
     context.insert("downloads", &db_pkg.0);
     context.insert("is_verified", &db_pkg.1);
     context.insert("safety_status", &db_pkg.2);
+    context.insert("is_deprecated", &db_pkg.3);
+    context.insert("deprecation_message", &db_pkg.4);
     context.insert("versions", &versions);
+    context.insert("author_badges", &top_author_badges);
+    context.insert("channels", &channels);
+    context.insert("yanked_versions", &yanked_versions);
+    context.insert("is_yanked", &is_yanked);
+    context.insert("readme", &readme);
 
     let html_content = state.tera.render("package.html", &context)?;
     Ok(Html(html_content).into_response())

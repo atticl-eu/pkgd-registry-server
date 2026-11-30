@@ -1,6 +1,9 @@
 target/
-.git/
-.github/
-registry.db
 storage/
-**/*.db
+*.db
+.git/
+.gitignore
+.env
+README.md
+Dockerfile
+docker-compose*.yml

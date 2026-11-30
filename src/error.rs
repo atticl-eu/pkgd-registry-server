@@ -4,8 +4,11 @@ use axum::{
 };
 use tracing::error;
 
+#[allow(dead_code)]
 pub enum AppError {
     NotFound,
+    Unauthorized,
+    Forbidden(String),
     InternalError(String),
 }
 
@@ -15,16 +18,26 @@ impl IntoResponse for AppError {
             AppError::NotFound => (
                 StatusCode::NOT_FOUND,
                 "404 Not Found",
-                "The package or file you are looking for does not exist.",
+                "The package or file you are looking for does not exist.".to_string(),
+            ),
+            AppError::Unauthorized => (
+                StatusCode::UNAUTHORIZED,
+                "401 Unauthorized",
+                "Authentication is required to access this resource.".to_string(),
+            ),
+            AppError::Forbidden(msg) => (
+                StatusCode::FORBIDDEN,
+                "403 Forbidden",
+                msg.clone(),
             ),
             AppError::InternalError(_) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "500 Server Error",
-                "Something went wrong on our end while processing this request.",
+                "Something went wrong on our end while processing this request.".to_string(),
             ),
         };
 
-        if let AppError::InternalError(err) = self {
+        if let AppError::InternalError(ref err) = self {
             error!("Server Error: {}", err);
         }
 
