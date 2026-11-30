@@ -136,6 +136,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             last_used_at TIMESTAMP,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )",
+        "CREATE TABLE IF NOT EXISTS organizations (
+            id BIGSERIAL PRIMARY KEY,
+            name TEXT UNIQUE NOT NULL,
+            display_name TEXT NOT NULL,
+            bio TEXT DEFAULT '',
+            avatar_url TEXT,
+            website_url TEXT,
+            is_verified BOOLEAN DEFAULT FALSE,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )",
+        "CREATE TABLE IF NOT EXISTS organization_members (
+            org_id BIGINT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+            user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            role TEXT NOT NULL DEFAULT 'member',
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (org_id, user_id)
+        )",
+        "CREATE TABLE IF NOT EXISTS organization_tokens (
+            id TEXT PRIMARY KEY,
+            org_id BIGINT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            token_prefix TEXT NOT NULL,
+            token_hash TEXT NOT NULL,
+            scopes TEXT NOT NULL,
+            expires_at TIMESTAMP,
+            last_used_at TIMESTAMP,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )",
         "CREATE TABLE IF NOT EXISTS package_owners (
             package_name TEXT NOT NULL,
             namespace TEXT NOT NULL DEFAULT '@global',
@@ -178,34 +206,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             user_id BIGINT NOT NULL REFERENCES users(id),
             key_name TEXT NOT NULL,
             public_key TEXT NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )",
-        "CREATE TABLE IF NOT EXISTS organizations (
-            id BIGSERIAL PRIMARY KEY,
-            name TEXT UNIQUE NOT NULL,
-            display_name TEXT NOT NULL,
-            bio TEXT DEFAULT '',
-            avatar_url TEXT,
-            website_url TEXT,
-            is_verified BOOLEAN DEFAULT FALSE,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )",
-        "CREATE TABLE IF NOT EXISTS organization_members (
-            org_id BIGINT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-            user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-            role TEXT NOT NULL DEFAULT 'member',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            PRIMARY KEY (org_id, user_id)
-        )",
-        "CREATE TABLE IF NOT EXISTS organization_tokens (
-            id TEXT PRIMARY KEY,
-            org_id BIGINT NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
-            name TEXT NOT NULL,
-            token_prefix TEXT NOT NULL,
-            token_hash TEXT NOT NULL,
-            scopes TEXT NOT NULL,
-            expires_at TIMESTAMP,
-            last_used_at TIMESTAMP,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )",
         "CREATE TABLE IF NOT EXISTS package_yanks (
