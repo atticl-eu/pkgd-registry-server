@@ -3,7 +3,22 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ display_name | default(value=manifest.name) }} | Registry</title>
+    <title>{{ display_name | default(value=manifest.name) }} v{{ manifest.version }} | pkgd Registry</title>
+    <meta name="description" content="{{ meta_description }}">
+    <meta name="robots" content="{% if safety_status == 'malware' %}noindex, nofollow{% else %}index, follow{% endif %}">
+    {% if canonical_url is defined %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
+
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="pkgd Registry">
+    <meta property="og:title" content="{{ display_name | default(value=manifest.name) }} v{{ manifest.version }} | pkgd Registry">
+    <meta property="og:description" content="{{ meta_description }}">
+    {% if canonical_url is defined %}<meta property="og:url" content="{{ canonical_url }}">{% endif %}
+
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="{{ display_name | default(value=manifest.name) }} v{{ manifest.version }} | pkgd Registry">
+    <meta name="twitter:description" content="{{ meta_description }}">
+
+    {% if json_ld is defined %}<script type="application/ld+json">{{ json_ld | safe }}</script>{% endif %}
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400,0..1,0" rel="stylesheet" />
     <style>
@@ -60,6 +75,10 @@
         .badge-contributor { background: #06b6d4; color: #000000; }
         .badge-supporter { background: #ec4899; color: #ffffff; }
         .badge-beta_tester, .badge-beta-tester { background: #f97316; color: #ffffff; }
+        .section-heading { font-size: 1.17rem; }
+        footer { text-align: center; margin-top: 50px; padding: 20px 0; border-top: 1px solid var(--atticl-border); color: var(--atticl-text-muted); font-size: 0.88rem; }
+        footer a { color: var(--atticl-purple); text-decoration: none; margin: 0 10px; }
+        footer a:hover { text-decoration: underline; }
     </style>
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8351743174057100"
      crossorigin="anonymous"></script>
@@ -67,37 +86,37 @@
 <body>
 
     <nav>
-        <a href="/" class="logo"><span class="material-symbols-rounded">box</span> Registry</a>
+        <a href="/" class="logo"><span class="material-symbols-rounded" aria-hidden="true">box</span> pkgd Registry</a>
         <div class="nav-links" id="auth-nav">
             </div>
     </nav>
 
-    <div class="card">
+    <main class="card">
         <h1>
-            <span class="material-symbols-rounded">inventory_2</span> {{ display_name | default(value=manifest.name) }}
+            <span class="material-symbols-rounded" aria-hidden="true">inventory_2</span> {{ display_name | default(value=manifest.name) }}
             {% if is_verified %}
-                <span class="material-symbols-rounded filled" style="color: var(--atticl-purple); font-size: 28px; vertical-align: middle;">verified</span>
+                <span class="material-symbols-rounded filled" style="color: var(--atticl-purple); font-size: 28px; vertical-align: middle;" aria-hidden="true" title="Verified Package">verified</span>
             {% endif %}
 
             {% if safety_status == "safe" %}
-                <span class="material-symbols-rounded filled" style="color: #00ff00; font-size: 28px; vertical-align: middle;" title="Safe (Malware scan passed)">check_circle</span>
+                <span class="material-symbols-rounded filled" style="color: #00ff00; font-size: 28px; vertical-align: middle;" title="Safe (Malware scan passed)" aria-hidden="true">check_circle</span>
             {% elif safety_status == "unsure" %}
-                <span class="material-symbols-rounded" style="color: #ffaa00; font-size: 28px; vertical-align: middle;" title="Unsure (Manual review needed)">warning</span>
+                <span class="material-symbols-rounded" style="color: #ffaa00; font-size: 28px; vertical-align: middle;" title="Unsure (Manual review needed)" aria-hidden="true">warning</span>
             {% elif safety_status == "malware" %}
-                <span class="material-symbols-rounded" style="color: #ff0000; font-size: 28px; vertical-align: middle;" title="Blocked (Malware detected)">block</span>
+                <span class="material-symbols-rounded" style="color: #ff0000; font-size: 28px; vertical-align: middle;" title="Blocked (Malware detected)" aria-hidden="true">block</span>
             {% endif %}
         </h1>
 
         {% if safety_status == "malware" %}
             <div style="background: rgba(255, 0, 0, 0.1); border: 1px solid #ff0000; color: #ff0000; padding: 15px; border-radius: 5px; margin-bottom: 20px; display: flex; align-items: center; gap: 10px;">
-                <span class="material-symbols-rounded">report</span>
+                <span class="material-symbols-rounded" aria-hidden="true">report</span>
                 <div>
                     <strong>This package has been blocked.</strong> Malware or malicious patterns were detected. Installation is disabled.
                 </div>
             </div>
         {% elif safety_status == "unsure" %}
             <div style="background: rgba(255, 170, 0, 0.1); border: 1px solid #ffaa00; color: #ffaa00; padding: 15px; border-radius: 5px; margin-bottom: 20px; display: flex; align-items: center; gap: 10px;">
-                <span class="material-symbols-rounded">info</span>
+                <span class="material-symbols-rounded" aria-hidden="true">info</span>
                 <div>
                     <strong>Use with caution.</strong> Our automated scanner identified suspicious patterns. This package is awaiting manual review.
                 </div>
@@ -106,7 +125,7 @@
         
         {% if is_deprecated %}
             <div style="background: rgba(245, 158, 11, 0.12); border: 1px solid #f59e0b; color: #f59e0b; padding: 14px 16px; border-radius: 6px; margin-bottom: 20px; display: flex; align-items: center; gap: 10px;">
-                <span class="material-symbols-rounded">warning</span>
+                <span class="material-symbols-rounded" aria-hidden="true">warning</span>
                 <div>
                     <strong>This package is deprecated.</strong>
                     {% if deprecation_message %}{{ deprecation_message }}{% else %}The maintainer has marked this package as deprecated.{% endif %}
@@ -116,7 +135,7 @@
 
         {% if is_yanked %}
             <div style="background: rgba(245, 158, 11, 0.12); border: 1px solid #f59e0b; color: #f59e0b; padding: 14px 16px; border-radius: 6px; margin-bottom: 20px; display: flex; align-items: center; gap: 10px;">
-                <span class="material-symbols-rounded">warning</span>
+                <span class="material-symbols-rounded" aria-hidden="true">warning</span>
                 <div>
                     <strong>This version (v{{ manifest.version }}) has been yanked.</strong> It is skipped for new installations unless explicitly requested.
                 </div>
@@ -126,26 +145,26 @@
         <div class="meta-info">
             <span style="display: flex; align-items: center; gap: 8px;">
                 Version: 
-                <select onchange="window.location.href='/packages/{{ manifest.name }}/' + this.value" style="background: var(--atticl-black); color: var(--atticl-purple); border: 1px solid var(--atticl-border); border-radius: 4px; padding: 2px 8px; font-family: inherit; font-weight: 600; cursor: pointer; outline: none;">
+                <select aria-label="Package version" onchange="window.location.href='/packages/{{ manifest.name }}/' + this.value" style="background: var(--atticl-black); color: var(--atticl-purple); border: 1px solid var(--atticl-border); border-radius: 4px; padding: 2px 8px; font-family: inherit; font-weight: 600; cursor: pointer; outline: none;">
                     {% for v in versions %}
                         <option value="{{ v }}" {% if v == manifest.version %}selected{% endif %}>{{ v }}{% if v in yanked_versions %} (yanked){% endif %}</option>
                     {% endfor %}
                 </select>
             </span>
             <span style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-                Author: <a href="/users/{{ manifest.author }}"><span class="material-symbols-rounded" style="font-size: 16px; vertical-align: middle;">person</span> {{ manifest.author }}</a>
+                Author: <a href="/users/{{ manifest.author }}"><span class="material-symbols-rounded" style="font-size: 16px; vertical-align: middle;" aria-hidden="true">person</span> {{ manifest.author }}</a>
                 {% if "verified" in author_badges %}
-                    <span class="material-symbols-rounded filled" style="color: var(--atticl-purple); font-size: 16px; vertical-align: middle;" title="Verified Author">verified</span>
+                    <span class="material-symbols-rounded filled" style="color: var(--atticl-purple); font-size: 16px; vertical-align: middle;" title="Verified Author" aria-hidden="true">verified</span>
                 {% endif %}
             </span>
             <span style="display: flex; align-items: center; gap: 4px; color: var(--atticl-text-muted);">
-                <span class="material-symbols-rounded" style="font-size: 18px;">download</span> 
+                <span class="material-symbols-rounded" style="font-size: 18px;" aria-hidden="true">download</span> 
                 {{ downloads }} downloads
             </span>
         </div>
 
         {% if channels | length > 0 %}
-            <h3 style="margin-top: 25px; margin-bottom: 12px;">Release Channels</h3>
+            <h2 class="section-heading" style="margin-top: 25px; margin-bottom: 12px;">Release Channels</h2>
             <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 25px;">
                 {% for ch in channels %}
                     <div style="background: var(--atticl-black); border: 1px solid var(--atticl-border); padding: 8px 14px; border-radius: 6px; font-size: 0.85rem;">
@@ -159,14 +178,14 @@
             </div>
         {% endif %}
 
-        <h3>Install</h3>
+        <h2 class="section-heading">Install</h2>
         <div class="install-box">
             {% if safety_status == "malware" %}
                 <span style="color: #ff0000; font-weight: 600;">[ INSTALLATION BLOCKED ]</span>
-                <span class="material-symbols-rounded" style="color: #444;">block</span>
+                <span class="material-symbols-rounded" style="color: #444;" aria-hidden="true">block</span>
             {% else %}
                 <span id="pkg-install-cmd">pkgd install {{ manifest.name }}</span>
-                <span class="material-symbols-rounded" id="pkg-copy-btn" style="color: var(--atticl-text-muted); cursor: pointer; transition: color 0.2s;" onclick="copyPkgInstallCmd()">content_copy</span>
+                <span class="material-symbols-rounded" id="pkg-copy-btn" style="color: var(--atticl-text-muted); cursor: pointer; transition: color 0.2s;" onclick="copyPkgInstallCmd()" aria-hidden="true">content_copy</span>
             {% endif %}
         </div>
         
@@ -175,7 +194,7 @@
         </p>
 
         {% if manifest.dependencies and manifest.dependencies | length > 0 %}
-        <h3 style="margin-top: 30px;">Dependencies</h3>
+        <h2 class="section-heading" style="margin-top: 30px;">Dependencies</h2>
         <ul style="list-style: none; padding: 0; display: flex; gap: 10px; flex-wrap: wrap;">
             {% for dep in manifest.dependencies %}
                 <li style="background: #1A1A1A; padding: 5px 12px; border-radius: 4px; border: 1px solid var(--atticl-border);">
@@ -186,27 +205,17 @@
         {% endif %}
 
         {% if readme %}
-        <h3 style="margin-top: 30px; display: flex; align-items: center; gap: 8px;"><span class="material-symbols-rounded" style="color: var(--atticl-purple); font-size: 20px;">description</span> README</h3>
-        <div id="readme-content" style="background: var(--atticl-black); padding: 20px; border-radius: 6px; border: 1px solid var(--atticl-border); line-height: 1.65; color: #E0E0E0; font-size: 0.94rem;"></div>
+        <h2 class="section-heading" style="margin-top: 30px; display: flex; align-items: center; gap: 8px;"><span class="material-symbols-rounded" style="color: var(--atticl-purple); font-size: 20px;" aria-hidden="true">description</span> README</h2>
+        <div id="readme-content" style="background: var(--atticl-black); padding: 20px; border-radius: 6px; border: 1px solid var(--atticl-border); line-height: 1.65; color: #E0E0E0; font-size: 0.94rem; white-space: pre-wrap;">{{ readme }}</div>
         <script id="readme-raw" type="application/json">{{ readme | json_encode | safe }}</script>
         {% endif %}
 
-        <h3 style="margin-top: 30px;">Raw JSON Manifest</h3>
+        <h2 class="section-heading" style="margin-top: 30px;">Raw JSON Manifest</h2>
         <pre><code>{{ raw_json }}</code></pre>
 
         <div id="author-actions" style="margin-top: 30px; display: none; border-top: 1px solid var(--atticl-border); padding-top: 20px;">
             <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;">
                 <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
-                    {% if is_deprecated %}
-            <div style="background: rgba(245, 158, 11, 0.12); border: 1px solid #f59e0b; color: #f59e0b; padding: 14px 16px; border-radius: 6px; margin-bottom: 20px; display: flex; align-items: center; gap: 10px;">
-                <span class="material-symbols-rounded">warning</span>
-                <div>
-                    <strong>This package is deprecated.</strong>
-                    {% if deprecation_message %}{{ deprecation_message }}{% else %}The maintainer has marked this package as deprecated.{% endif %}
-                </div>
-            </div>
-        {% endif %}
-
         {% if is_yanked %}
                     <button onclick="toggleYank(false)" style="background: var(--atticl-black); color: #10B981; border: 1px solid #10B981; padding: 9px 16px; border-radius: 5px; cursor: pointer; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; font-family: inherit;">
                         <span class="material-symbols-rounded" style="font-size: 18px;">undo</span> Unyank v{{ manifest.version }}
@@ -237,7 +246,14 @@
                 </button>
             </div>
         </div>
-    </div>
+    </main>
+
+    <footer>
+        <p style="margin: 0 0 8px 0;">&copy; 2026 pkgd Registry</p>
+        <a href="/">Home</a>
+        <a href="/tos">Terms of Service</a>
+        <a href="/privacy">Privacy Policy</a>
+    </footer>
 
     <script>
         
@@ -449,6 +465,7 @@
                 // Bullet lists & line breaks
                 html = html.replace(/^- (.+)$/gm, '<div style="padding-left:14px;">&bull; $1</div>');
                 html = html.replace(/\n\n/g, '<br><br>').replace(/\n/g, '<br>');
+                targetEl.style.whiteSpace = 'normal';
                 targetEl.innerHTML = html;
             } catch (_) {}
         })();

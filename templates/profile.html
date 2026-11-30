@@ -3,7 +3,24 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ username }}'s Profile | Registry</title>
+    <title>{% if page_title is defined %}{{ page_title }}{% else %}{{ username }} | pkgd Registry{% endif %}</title>
+    <meta name="description" content="{{ meta_description }}">
+    <meta name="robots" content="{% if is_suspended %}noindex, nofollow{% else %}index, follow{% endif %}">
+    {% if canonical_url is defined %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
+
+    <meta property="og:type" content="profile">
+    <meta property="og:site_name" content="pkgd Registry">
+    <meta property="og:title" content="{% if page_title is defined %}{{ page_title }}{% else %}{{ username }} | pkgd Registry{% endif %}">
+    <meta property="og:description" content="{{ meta_description }}">
+    {% if canonical_url is defined %}<meta property="og:url" content="{{ canonical_url }}">{% endif %}
+    {% if avatar_url %}<meta property="og:image" content="{{ avatar_url }}">{% endif %}
+
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="{% if page_title is defined %}{{ page_title }}{% else %}{{ username }} | pkgd Registry{% endif %}">
+    <meta name="twitter:description" content="{{ meta_description }}">
+    {% if avatar_url %}<meta name="twitter:image" content="{{ avatar_url }}">{% endif %}
+
+    {% if json_ld is defined %}<script type="application/ld+json">{{ json_ld | safe }}</script>{% endif %}
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400,0..1,0" rel="stylesheet" />
     <style>
@@ -90,6 +107,9 @@
         .badge-icon-supporter { color: #ec4899; }
         .badge-icon-beta_tester, .badge-icon-beta-tester { color: #f97316; }
         .badge-icon-organization { color: var(--atticl-purple); }
+        footer { text-align: center; margin-top: 50px; padding: 20px 0; border-top: 1px solid var(--atticl-border); color: var(--atticl-text-muted); font-size: 0.88rem; }
+        footer a { color: var(--atticl-purple); text-decoration: none; margin: 0 10px; }
+        footer a:hover { text-decoration: underline; }
     </style>
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8351743174057100"
      crossorigin="anonymous"></script>
@@ -97,13 +117,14 @@
 <body>
 
     <nav>
-        <a href="/" class="logo"><span class="material-symbols-rounded">box</span> Registry</a>
+        <a href="/" class="logo"><span class="material-symbols-rounded" aria-hidden="true">box</span> pkgd Registry</a>
         <div class="nav-links" id="auth-nav"></div>
     </nav>
 
+    <main>
     <div class="profile-header">
         <a href="/settings" class="settings-btn" id="edit-profile-btn">
-            <span class="material-symbols-rounded" style="font-size: 18px;">settings</span> Edit Profile
+            <span class="material-symbols-rounded" style="font-size: 18px;" aria-hidden="true">settings</span> Edit Profile
         </a>
         
         <img src="{{ avatar_url }}" alt="{{ username }}" class="avatar">
@@ -112,7 +133,7 @@
             <h1 style="display: flex; align-items: center; flex-wrap: wrap; gap: 10px;">
                 {{ username }}
                 {% if is_verified or "verified" in badges %}
-                    <span class="material-symbols-rounded filled" style="color: var(--atticl-purple); font-size: 28px; vertical-align: middle;" title="Verified">verified</span>
+                    <span class="material-symbols-rounded filled" style="color: var(--atticl-purple); font-size: 28px; vertical-align: middle;" title="Verified" aria-hidden="true">verified</span>
                 {% endif %}
                 {% if role and role != "user" %}
                     <span class="role-pill">{{ role }}</span>
@@ -242,6 +263,14 @@
             </p>
         {% endif %}
     </div>
+    </main>
+
+    <footer>
+        <p style="margin: 0 0 8px 0;">&copy; 2026 pkgd Registry</p>
+        <a href="/">Home</a>
+        <a href="/tos">Terms of Service</a>
+        <a href="/privacy">Privacy Policy</a>
+    </footer>
 
     <script>
         const username = localStorage.getItem('pkgd_username');

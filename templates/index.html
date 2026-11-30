@@ -4,7 +4,22 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="google-adsense-account" content="ca-pub-8351743174057100">
-    <title>pkgd Registry Portal</title>
+    <title>pkgd Registry — Open-Source Package Manager &amp; Registry</title>
+    <meta name="description" content="Discover, install, and publish packages with pkgd Registry — the open-source package registry and CLI for Linux.">
+    <meta name="robots" content="index, follow">
+    {% if canonical_url is defined %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
+
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="pkgd Registry">
+    <meta property="og:title" content="pkgd Registry — Open-Source Package Manager &amp; Registry">
+    <meta property="og:description" content="Discover, install, and publish packages with pkgd Registry — the open-source package registry and CLI for Linux.">
+    {% if canonical_url is defined %}<meta property="og:url" content="{{ canonical_url }}">{% endif %}
+
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="pkgd Registry — Open-Source Package Manager &amp; Registry">
+    <meta name="twitter:description" content="Discover, install, and publish packages with pkgd Registry — the open-source package registry and CLI for Linux.">
+
+    {% if json_ld is defined %}<script type="application/ld+json">{{ json_ld | safe }}</script>{% endif %}
     
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -129,83 +144,91 @@
         .badge-contributor { background: #06b6d4; color: #000000; }
         .badge-supporter { background: #ec4899; color: #ffffff; }
         .badge-beta_tester, .badge-beta-tester { background: #f97316; color: #ffffff; }
+        .pkg-desc { color: var(--atticl-text-muted); font-size: 0.85rem; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 520px; }
+        footer { text-align: center; margin-top: 50px; padding: 20px 0; border-top: 1px solid var(--atticl-border); color: var(--atticl-text-muted); font-size: 0.88rem; }
+        footer a { color: var(--atticl-purple); text-decoration: none; margin: 0 10px; }
+        footer a:hover { text-decoration: underline; }
     </style>
 </head>
 <body>
 
     <nav>
-        <a href="/" class="logo"><span class="material-symbols-rounded">box</span> Registry</a>
+        <a href="/" class="logo"><span class="material-symbols-rounded" aria-hidden="true">box</span> pkgd Registry</a>
         <div class="nav-links" id="auth-nav">
             </div>
     </nav>
 
-    <h1><span class="material-symbols-rounded">inventory_2</span> Package Registry</h1>
-    <p class="subtitle">The open-source registry for our custom package manager</p>
+    <main>
+    <h1><span class="material-symbols-rounded" aria-hidden="true">inventory_2</span> pkgd Package Registry</h1>
+    <p class="subtitle">The open-source registry for the pkgd package manager</p>
     
     <div class="banner">
-        <span class="material-symbols-rounded banner-icon">terminal</span>
+        <span class="material-symbols-rounded banner-icon" aria-hidden="true">terminal</span>
         <div class="banner-content">
             <div class="banner-title">Install pkgd on Linux</div>
             <div class="banner-text">Run this command to install the CLI and start managing packages:</div>
             <div class="install-command">
                 <span id="install-cmd">curl -fsSL https://pkgd.cc/install.sh | bash</span>
-                <span class="material-symbols-rounded copy-icon" id="copy-install-btn" onclick="copyInstallCmd()">content_copy</span>
+                <span class="material-symbols-rounded copy-icon" id="copy-install-btn" onclick="copyInstallCmd()" aria-hidden="true">content_copy</span>
             </div>
         </div>
     </div>
     <div class="search-container">
-        <form onsubmit="event.preventDefault(); window.location.href='/packages/' + document.getElementById('pkg').value;">
+        <form onsubmit="event.preventDefault(); window.location.href='/packages/' + document.getElementById('pkg').value;" role="search">
             <div class="search-box">
                 <div class="search-input-wrap">
-                    <span class="material-symbols-rounded search-input-icon">search</span>
-                    <input type="text" id="pkg" placeholder="Search packages (e.g., dummy)..." required autocomplete="off">
+                    <span class="material-symbols-rounded search-input-icon" aria-hidden="true">search</span>
+                    <input type="text" id="pkg" aria-label="Search packages" placeholder="Search packages (e.g., dummy)..." required autocomplete="off">
                 </div>
-                <button type="submit"><span class="material-symbols-rounded" style="font-size: 20px;">arrow_forward</span> Go</button>
+                <button type="submit"><span class="material-symbols-rounded" style="font-size: 20px;" aria-hidden="true">arrow_forward</span> Go</button>
             </div>
         </form>
         <div id="search-results"></div>
     </div>
 
-    <h3 style="margin-top: 40px; margin-bottom: 15px; border-bottom: 1px solid var(--atticl-border); padding-bottom: 10px; display: flex; align-items: center; gap: 8px;">
-        <span class="material-symbols-rounded" style="color: var(--atticl-purple); font-size: 22px;">new_releases</span>
+    <h2 style="margin-top: 40px; margin-bottom: 15px; border-bottom: 1px solid var(--atticl-border); padding-bottom: 10px; display: flex; align-items: center; gap: 8px; font-size: 1.17rem;">
+        <span class="material-symbols-rounded" style="color: var(--atticl-purple); font-size: 22px;" aria-hidden="true">new_releases</span>
         Recently Published
-    </h3>
+    </h2>
     
     {% if packages | length > 0 %}
         {% for pkg in packages %}
             <div class="card" style="display: flex; justify-content: space-between; align-items: center; gap: 16px;">
                 <div style="display: flex; align-items: center; gap: 16px; min-width: 0;">
                     <div class="pkg-icon-badge">
-                        <span class="material-symbols-rounded" style="font-size: 22px;">deployed_code</span>
+                        <span class="material-symbols-rounded" style="font-size: 22px;" aria-hidden="true">deployed_code</span>
                     </div>
-                    <div>
+                    <div style="min-width: 0;">
                         <a href="/packages/{{ pkg.name }}" class="pkg-name">
                             {{ pkg.namespace }}/{{ pkg.package_name }} 
                             {% if pkg.is_verified %}
-                                <span class="material-symbols-rounded filled" style="color: var(--atticl-purple); font-size: 18px; vertical-align: middle;">verified</span>
+                                <span class="material-symbols-rounded filled" style="color: var(--atticl-purple); font-size: 18px; vertical-align: middle;" aria-hidden="true" title="Verified Package">verified</span>
                             {% endif %}
                             
                             {% if pkg.safety_status == "safe" %}
-                                <span class="material-symbols-rounded filled" style="color: #00ff00; font-size: 18px; vertical-align: middle;" title="Safe (Malware scan passed)">check_circle</span>
+                                <span class="material-symbols-rounded filled" style="color: #00ff00; font-size: 18px; vertical-align: middle;" title="Safe (Malware scan passed)" aria-hidden="true">check_circle</span>
                             {% elif pkg.safety_status == "unsure" %}
-                                <span class="material-symbols-rounded" style="color: #ffaa00; font-size: 18px; vertical-align: middle;" title="Unsure (Manual review needed)">warning</span>
+                                <span class="material-symbols-rounded" style="color: #ffaa00; font-size: 18px; vertical-align: middle;" title="Unsure (Manual review needed)" aria-hidden="true">warning</span>
                             {% elif pkg.safety_status == "malware" %}
-                                <span class="material-symbols-rounded" style="color: #ff0000; font-size: 18px; vertical-align: middle;" title="Blocked (Malware detected)">block</span>
+                                <span class="material-symbols-rounded" style="color: #ff0000; font-size: 18px; vertical-align: middle;" title="Blocked (Malware detected)" aria-hidden="true">block</span>
                             {% endif %}
 
                             <span style="color: var(--atticl-text-muted); font-size: 0.9rem; font-weight: 400;">v{{ pkg.version }}</span>
                         </a>
+                        {% if pkg.description %}
+                            <div class="pkg-desc">{{ pkg.description | truncate(length=140) }}</div>
+                        {% endif %}
                         <div class="pkg-author" style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 4px;">
                             <span>by <a href="/users/{{ pkg.author }}">{{ pkg.author }}</a></span>
                             {% if pkg.is_author_verified or "verified" in pkg.author_badges %}
-                                <span class="material-symbols-rounded filled" style="color: var(--atticl-purple); font-size: 16px; vertical-align: middle;" title="Verified Author">verified</span>
+                                <span class="material-symbols-rounded filled" style="color: var(--atticl-purple); font-size: 16px; vertical-align: middle;" title="Verified Author" aria-hidden="true">verified</span>
                             {% endif %}
                         </div>
                     </div>
                 </div>
                 <div style="text-align: right; color: var(--atticl-text-muted); font-size: 0.85rem; flex-shrink: 0;">
                     <div style="display: flex; align-items: center; gap: 4px; justify-content: flex-end;">
-                        <span class="material-symbols-rounded" style="font-size: 16px;">download</span>
+                        <span class="material-symbols-rounded" style="font-size: 16px;" aria-hidden="true">download</span>
                         {{ pkg.downloads }}
                     </div>
                 </div>
@@ -214,6 +237,14 @@
     {% else %}
         <p style="color: var(--atticl-text-muted);">No packages found in the registry.</p>
     {% endif %}
+    </main>
+
+    <footer>
+        <p style="margin: 0 0 8px 0;">&copy; 2026 pkgd Registry</p>
+        <a href="/tos">Terms of Service</a>
+        <a href="/privacy">Privacy Policy</a>
+        <a href="/sitemap.xml">Sitemap</a>
+    </footer>
 
     <script>
         

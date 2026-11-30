@@ -1,7 +1,9 @@
 use axum::{
     extract::{Path, State},
+    http::{header, HeaderMap},
     response::{Html, IntoResponse, Response},
 };
+use std::collections::HashSet;
 use std::sync::Arc;
 use tera::Context;
 use tracing::error;
@@ -11,7 +13,78 @@ use crate::models::{PackageDisplay, PackageManifest, ProfilePackage};
 use crate::utils::{get_latest_version, get_all_versions, split_package_name, is_valid_package_name};
 use md5;
 
-pub async fn home_handler(State(state): State<Arc<AppState>>) -> Result<Html<String>, AppError> {
+fn resolve_base_url(headers: &HeaderMap) -> String {
+    if let Ok(env_url) = std::env::var("BASE_URL") {
+        let trimmed = env_url.trim().trim_end_matches('/');
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+
+    let host = headers
+        .get("x-forwarded-host")
+        .or_else(|| headers.get(header::HOST))
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.split(',').next().unwrap_or("").trim())
+        .filter(|s| !s.is_empty());
+
+    if let Some(host) = host {
+        if host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == ':') {
+            let proto = headers
+                .get("x-forwarded-proto")
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.split(',').next().unwrap_or("").trim())
+                .filter(|p| *p == "http" || *p == "https")
+                .unwrap_or_else(|| {
+                    if host.starts_with("localhost") || host.starts_with("127.0.0.1") {
+                        "http"
+                    } else {
+                        "https"
+                    }
+                });
+            return format!("{}://{}", proto, host);
+        }
+    }
+
+    "https://pkgd.cc".to_string()
+}
+
+fn clean_meta_description(text: &str, max_chars: usize) -> String {
+    let normalized: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let count = normalized.chars().count();
+    if count <= max_chars || max_chars == 0 {
+        return normalized;
+    }
+    let mut out: String = normalized.chars().take(max_chars.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+fn xml_escape(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn serialize_json_ld(value: &serde_json::Value) -> String {
+    serde_json::to_string(value)
+        .unwrap_or_else(|_| "{}".to_string())
+        .replace("</", "<\\/")
+}
+
+pub async fn home_handler(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+) -> Result<Html<String>, AppError> {
     let mut packages = Vec::new();
     
     let recent_result = sqlx::query_as::<_, (String, i64, bool, String)>("SELECT name, downloads, is_verified, safety_status FROM packages ORDER BY updated_at DESC LIMIT 10")
@@ -82,20 +155,47 @@ pub async fn home_handler(State(state): State<Arc<AppState>>) -> Result<Html<Str
         }
     }
 
+    let base_url = resolve_base_url(&headers);
+    let canonical_url = format!("{}/", base_url);
+    let json_ld = serialize_json_ld(&serde_json::json!({
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "pkgd Registry",
+        "url": &canonical_url,
+        "description": "Discover, install, and publish packages with pkgd Registry — the open-source package registry and CLI for Linux.",
+        "potentialAction": {
+            "@type": "SearchAction",
+            "target": format!("{}/packages/{{search_term_string}}", base_url),
+            "query-input": "required name=search_term_string"
+        }
+    }));
+
     let mut context = Context::new();
     context.insert("packages", &packages);
+    context.insert("canonical_url", &canonical_url);
+    context.insert("json_ld", &json_ld);
     let html_content = state.tera.render("index.html", &context)?;
     Ok(Html(html_content))
 }
 
-pub async fn register_page_handler(State(state): State<Arc<AppState>>) -> Result<Html<String>, AppError> {
-    let context = Context::new();
+pub async fn register_page_handler(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+) -> Result<Html<String>, AppError> {
+    let base_url = resolve_base_url(&headers);
+    let mut context = Context::new();
+    context.insert("canonical_url", &format!("{}/register", base_url));
     let html_content = state.tera.render("register.html", &context)?;
     Ok(Html(html_content))
 }
 
-pub async fn login_page_handler(State(state): State<Arc<AppState>>) -> Result<Html<String>, AppError> {
-    let context = Context::new();
+pub async fn login_page_handler(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+) -> Result<Html<String>, AppError> {
+    let base_url = resolve_base_url(&headers);
+    let mut context = Context::new();
+    context.insert("canonical_url", &format!("{}/login", base_url));
     let html_content = state.tera.render("login.html", &context)?;
     Ok(Html(html_content))
 }
@@ -113,19 +213,132 @@ pub async fn install_sh_handler() -> Result<Response, AppError> {
     ).into_response())
 }
 
-pub async fn tos_handler(State(state): State<Arc<AppState>>) -> Result<Html<String>, AppError> {
-    let context = Context::new();
+pub async fn tos_handler(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+) -> Result<Html<String>, AppError> {
+    let base_url = resolve_base_url(&headers);
+    let mut context = Context::new();
+    context.insert("canonical_url", &format!("{}/tos", base_url));
     let html_content = state.tera.render("tos.html", &context)?;
     Ok(Html(html_content))
 }
 
-pub async fn privacy_handler(State(state): State<Arc<AppState>>) -> Result<Html<String>, AppError> {
-    let context = Context::new();
+pub async fn privacy_handler(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+) -> Result<Html<String>, AppError> {
+    let base_url = resolve_base_url(&headers);
+    let mut context = Context::new();
+    context.insert("canonical_url", &format!("{}/privacy", base_url));
     let html_content = state.tera.render("privacy.html", &context)?;
     Ok(Html(html_content))
 }
 
+pub async fn robots_txt_handler(headers: HeaderMap) -> impl IntoResponse {
+    let base_url = resolve_base_url(&headers);
+    let body = format!(
+        "User-agent: *\n\
+         Allow: /\n\
+         Disallow: /api/\n\
+         Disallow: /dashboard\n\
+         Disallow: /settings\n\
+         Disallow: /download/\n\
+         \n\
+         Sitemap: {}/sitemap.xml\n",
+        base_url
+    );
+    ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], body)
+}
+
+pub async fn sitemap_xml_handler(
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+) -> Result<Response, AppError> {
+    let base_url = resolve_base_url(&headers);
+    let mut xml = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
+
+    let static_pages = [
+        ("/", "daily", "1.0"),
+        ("/tos", "monthly", "0.3"),
+        ("/privacy", "monthly", "0.3"),
+    ];
+    for (path, changefreq, priority) in static_pages {
+        let loc = xml_escape(&format!("{}{}", base_url, path));
+        xml.push_str(&format!(
+            "  <url><loc>{}</loc><changefreq>{}</changefreq><priority>{}</priority></url>\n",
+            loc, changefreq, priority
+        ));
+    }
+
+    let db_packages: Vec<(String, Option<chrono::NaiveDateTime>)> = sqlx::query_as(
+        "SELECT name, updated_at FROM packages WHERE COALESCE(safety_status, 'safe') != 'malware' ORDER BY updated_at DESC"
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let mut seen_packages = HashSet::new();
+    for (name, updated_at) in db_packages {
+        seen_packages.insert(name.clone());
+        let loc = xml_escape(&format!("{}/packages/{}", base_url, name));
+        let lastmod = updated_at
+            .map(|dt| format!("<lastmod>{}</lastmod>", dt.format("%Y-%m-%d")))
+            .unwrap_or_default();
+        xml.push_str(&format!(
+            "  <url><loc>{}</loc>{}<changefreq>weekly</changefreq><priority>0.8</priority></url>\n",
+            loc, lastmod
+        ));
+    }
+
+    {
+        let index = state.package_index.read().await;
+        for name in index.keys() {
+            if !seen_packages.contains(name) {
+                let loc = xml_escape(&format!("{}/packages/{}", base_url, name));
+                xml.push_str(&format!(
+                    "  <url><loc>{}</loc><changefreq>weekly</changefreq><priority>0.8</priority></url>\n",
+                    loc
+                ));
+            }
+        }
+    }
+
+    let usernames: Vec<String> = sqlx::query_scalar(
+        "SELECT username FROM users WHERE COALESCE(is_suspended, FALSE) = FALSE ORDER BY id ASC"
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    for uname in usernames {
+        let loc = xml_escape(&format!("{}/users/{}", base_url, uname));
+        xml.push_str(&format!(
+            "  <url><loc>{}</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>\n",
+            loc
+        ));
+    }
+
+    let orgs: Vec<String> = sqlx::query_scalar("SELECT name FROM organizations ORDER BY id ASC")
+        .fetch_all(&state.db)
+        .await
+        .unwrap_or_default();
+
+    for org_name in orgs {
+        let loc = xml_escape(&format!("{}/orgs/{}", base_url, org_name));
+        xml.push_str(&format!(
+            "  <url><loc>{}</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>\n",
+            loc
+        ));
+    }
+
+    xml.push_str("</urlset>\n");
+
+    Ok(([(header::CONTENT_TYPE, "application/xml; charset=utf-8")], xml).into_response())
+}
+
 pub async fn user_profile_web_handler(
+    headers: HeaderMap,
     Path(username): Path<String>,
     State(state): State<Arc<AppState>>,
 ) -> Result<Response, AppError> {
@@ -172,6 +385,35 @@ pub async fn user_profile_web_handler(
 
     let badges = crate::utils::parse_json_strings(&user_badges_str);
 
+    let base_url = resolve_base_url(&headers);
+    let canonical_url = format!("{}/users/{}", base_url, user_username);
+    let resolved_avatar = avatar_url.unwrap_or_else(|| {
+        format!("https://www.gravatar.com/avatar/{:x}?d=identicon", md5::compute(user_username.to_lowercase()))
+    });
+    let page_title = format!("{} | pkgd Registry", user_username);
+    let meta_description = if user_bio.trim().is_empty() {
+        format!(
+            "{} on pkgd Registry — {} published packages and {} total downloads.",
+            user_username,
+            packages.len(),
+            total_downloads
+        )
+    } else {
+        clean_meta_description(&user_bio, 160)
+    };
+    let json_ld = serialize_json_ld(&serde_json::json!({
+        "@context": "https://schema.org",
+        "@type": "ProfilePage",
+        "url": &canonical_url,
+        "mainEntity": {
+            "@type": "Person",
+            "name": &user_username,
+            "description": &meta_description,
+            "image": &resolved_avatar,
+            "url": &canonical_url
+        }
+    }));
+
     let safe_url = |u: Option<String>| u.filter(|s| s.starts_with("https://") || s.starts_with("http://"));
     let mut context = Context::new();
     context.insert("username", &user_username);
@@ -179,7 +421,7 @@ pub async fn user_profile_web_handler(
     context.insert("badges", &badges);
     context.insert("tier", &user_tier);
     context.insert("bio", &user_bio);
-    context.insert("avatar_url", &avatar_url.unwrap_or_else(|| format!("https://www.gravatar.com/avatar/{:x}?d=identicon", md5::compute(user_username.to_lowercase()))));
+    context.insert("avatar_url", &resolved_avatar);
     context.insert("github_url", &safe_url(github_url));
     context.insert("twitter_url", &safe_url(twitter_url));
     context.insert("website_url", &safe_url(website_url));
@@ -187,6 +429,10 @@ pub async fn user_profile_web_handler(
     context.insert("is_suspended", &is_suspended);
     context.insert("packages", &packages);
     context.insert("total_downloads", &total_downloads);
+    context.insert("canonical_url", &canonical_url);
+    context.insert("page_title", &page_title);
+    context.insert("meta_description", &meta_description);
+    context.insert("json_ld", &json_ld);
 
     let organizations: Vec<String> = sqlx::query_scalar(
         "SELECT o.name
@@ -206,6 +452,7 @@ pub async fn user_profile_web_handler(
 }
 
 pub async fn org_profile_web_handler(
+    headers: HeaderMap,
     Path(name): Path<String>,
     State(state): State<Arc<AppState>>,
 ) -> Result<Response, AppError> {
@@ -263,6 +510,37 @@ pub async fn org_profile_web_handler(
     }
     badges.push("organization".to_string());
 
+    let base_url = resolve_base_url(&headers);
+    let canonical_url = format!("{}/orgs/{}", base_url, org_name);
+    let resolved_avatar = avatar_url.unwrap_or_else(|| {
+        format!("https://www.gravatar.com/avatar/{:x}?d=identicon", md5::compute(org_name.to_lowercase()))
+    });
+    let page_title = format!("{} (@{}) | pkgd Registry", display_name, org_name);
+    let meta_description = if bio.trim().is_empty() {
+        format!(
+            "{} (@{}) organization on pkgd Registry — {} published packages and {} total downloads.",
+            display_name,
+            org_name,
+            packages.len(),
+            total_downloads
+        )
+    } else {
+        clean_meta_description(&bio, 160)
+    };
+    let json_ld = serialize_json_ld(&serde_json::json!({
+        "@context": "https://schema.org",
+        "@type": "ProfilePage",
+        "url": &canonical_url,
+        "mainEntity": {
+            "@type": "Organization",
+            "name": &display_name,
+            "alternateName": format!("@{}", org_name),
+            "description": &meta_description,
+            "image": &resolved_avatar,
+            "url": &canonical_url
+        }
+    }));
+
     let mut context = Context::new();
     context.insert("username", &format!("@{}", org_name));
     context.insert("display_name", &display_name);
@@ -270,7 +548,7 @@ pub async fn org_profile_web_handler(
     context.insert("badges", &badges);
     context.insert("tier", &"Organization".to_string());
     context.insert("bio", &bio);
-    context.insert("avatar_url", &avatar_url.unwrap_or_else(|| format!("https://www.gravatar.com/avatar/{:x}?d=identicon", md5::compute(org_name.to_lowercase()))));
+    context.insert("avatar_url", &resolved_avatar);
     context.insert("github_url", &None::<String>);
     context.insert("twitter_url", &None::<String>);
     context.insert("website_url", &website_url);
@@ -279,6 +557,10 @@ pub async fn org_profile_web_handler(
     context.insert("packages", &packages);
     context.insert("total_downloads", &total_downloads);
     context.insert("members", &members);
+    context.insert("canonical_url", &canonical_url);
+    context.insert("page_title", &page_title);
+    context.insert("meta_description", &meta_description);
+    context.insert("json_ld", &json_ld);
 
     let html_content = state.tera.render("profile.html", &context)?;
     Ok(Html(html_content).into_response())
@@ -301,6 +583,7 @@ pub async fn profile_edit_page_handler(
 }
 
 pub async fn package_web_handler(
+    headers: HeaderMap,
     Path(path): Path<String>,
     State(state): State<Arc<AppState>>,
 ) -> Result<Response, AppError> {
@@ -403,6 +686,43 @@ pub async fn package_web_handler(
     let readme = crate::utils::find_package_readme(&manifest.name, &manifest.version);
 
     let display_name = format!("{}/{}", namespace, pkg_name);
+    let base_url = resolve_base_url(&headers);
+    let canonical_url = format!("{}/packages/{}", base_url, manifest.name);
+    let raw_desc = manifest.description.as_deref().unwrap_or("").trim();
+    let meta_description = if raw_desc.is_empty() {
+        format!(
+            "Install {} v{} from the pkgd Registry. View dependencies, release channels, and documentation.",
+            display_name, manifest.version
+        )
+    } else {
+        clean_meta_description(raw_desc, 160)
+    };
+
+    let mut pkg_ld = serde_json::json!({
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": &manifest.name,
+        "softwareVersion": &manifest.version,
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Linux",
+        "url": &canonical_url,
+        "description": &meta_description,
+        "interactionStatistic": {
+            "@type": "InteractionCounter",
+            "interactionType": "https://schema.org/DownloadAction",
+            "userInteractionCount": db_pkg.0
+        }
+    });
+    if let Some(ref author_name) = manifest.author {
+        if !author_name.trim().is_empty() {
+            pkg_ld["author"] = serde_json::json!({
+                "@type": "Person",
+                "name": author_name,
+                "url": format!("{}/users/{}", base_url, author_name)
+            });
+        }
+    }
+    let json_ld = serialize_json_ld(&pkg_ld);
 
     let mut context = Context::new();
     context.insert("manifest", &manifest);
@@ -419,6 +739,9 @@ pub async fn package_web_handler(
     context.insert("yanked_versions", &yanked_versions);
     context.insert("is_yanked", &is_yanked);
     context.insert("readme", &readme);
+    context.insert("canonical_url", &canonical_url);
+    context.insert("meta_description", &meta_description);
+    context.insert("json_ld", &json_ld);
 
     let html_content = state.tera.render("package.html", &context)?;
     Ok(Html(html_content).into_response())

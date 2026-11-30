@@ -3,7 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Register | Registry Portal</title>
+    <title>Create Account | pkgd Registry</title>
+    <meta name="description" content="Create a pkgd Registry account to publish and manage packages.">
+    <meta name="robots" content="noindex, follow">
+    {% if canonical_url is defined %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400,0..1,0" rel="stylesheet" />
     <style>
@@ -53,26 +56,46 @@
     <script>
         document.getElementById('registerForm').addEventListener('submit', async (e) => {
             e.preventDefault();
-            const username = document.getElementById('username').value;
+            const username = document.getElementById('username').value.trim();
             const password = document.getElementById('password').value;
             const msgBox = document.getElementById('message');
+            const submitBtn = e.target.querySelector('button[type="submit"]');
 
-            const res = await fetch('/api/register', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ username, password })
-            });
+            submitBtn.disabled = true;
+            msgBox.style.display = 'none';
 
-            const text = await res.text();
-            msgBox.style.display = 'block';
-            
-            if (res.ok) {
-                msgBox.style.color = '#10B981'; 
-                msgBox.innerText = text;
-                setTimeout(() => window.location.href = '/login', 2000);
-            } else {
-                msgBox.style.color = '#EF4444'; 
-                msgBox.innerText = "Error: " + text;
+            try {
+                const res = await fetch('/api/register', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password })
+                });
+
+                msgBox.style.display = 'block';
+
+                if (res.ok) {
+                    const data = await res.json();
+                    msgBox.style.color = '#10B981';
+                    msgBox.innerText = data.message || 'Account created successfully!';
+
+                    if (data.token) {
+                        localStorage.setItem('pkgd_token', data.token);
+                        localStorage.setItem('pkgd_username', username);
+                        setTimeout(() => window.location.href = '/users/' + encodeURIComponent(username), 1500);
+                    } else {
+                        setTimeout(() => window.location.href = '/login', 1500);
+                    }
+                } else {
+                    const text = await res.text();
+                    msgBox.style.color = '#EF4444';
+                    msgBox.innerText = "Error: " + text;
+                    submitBtn.disabled = false;
+                }
+            } catch (err) {
+                msgBox.style.display = 'block';
+                msgBox.style.color = '#EF4444';
+                msgBox.innerText = "Network error. Please try again.";
+                submitBtn.disabled = false;
             }
         });
     </script>

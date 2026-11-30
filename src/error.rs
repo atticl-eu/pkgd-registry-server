@@ -41,11 +41,25 @@ impl IntoResponse for AppError {
             error!("Server Error: {}", err);
         }
 
+        let escape_html = |s: &str| -> String {
+            s.replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('"', "&quot;")
+                .replace('\'', "&#39;")
+        };
+
+        let safe_title = escape_html(title);
+        let safe_message = escape_html(&message);
+
         let body = format!(
             r#"<!DOCTYPE html>
             <html lang="en">
             <head>
-                <title>{} | Registry</title>
+                <meta charset="UTF-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                <meta name="robots" content="noindex, nofollow">
+                <title>{} | pkgd Registry</title>
                 <style>
                     body {{ font-family: 'Poppins', sans-serif; background: #000; color: #fff; text-align: center; padding-top: 100px; }}
                     h1 {{ color: #8F5BFD; font-size: 3rem; margin-bottom: 10px; }}
@@ -58,7 +72,7 @@ impl IntoResponse for AppError {
                 <p><a href="/">← Back to search</a></p>
             </body>
             </html>"#,
-            title, title, message
+            safe_title, safe_title, safe_message
         );
 
         (status, Html(body)).into_response()
