@@ -2,7 +2,7 @@
 set -e
 
 CLI_NAME="pkgd"
-REPO="cv-rf/pkgd"
+REPO="atticl-eu/pkgd"
 
 echo "=> Installing $CLI_NAME..."
 
