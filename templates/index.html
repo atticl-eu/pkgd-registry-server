@@ -241,6 +241,7 @@
 
     <footer>
         <p style="margin: 0 0 8px 0;">&copy; 2026 pkgd Registry</p>
+        <a href="/docs/">Documentation</a>
         <a href="/tos">Terms of Service</a>
         <a href="/privacy">Privacy Policy</a>
         <a href="/sitemap.xml">Sitemap</a>
@@ -257,6 +258,7 @@
                 ? `<a href="/dashboard" style="color: var(--atticl-purple);"><span class="material-symbols-rounded" style="font-size: 18px;">dashboard</span> Staff Dashboard</a>`
                 : '';
             authNav.innerHTML = `
+                <a href="/docs/"><span class="material-symbols-rounded" style="font-size: 18px;">menu_book</span> Docs</a>
                 ${staffLink}
                 <a href="/users/${encodeURIComponent(username)}"><span class="material-symbols-rounded" style="font-size: 18px;">account_circle</span> My Profile</a>
                 <a onclick="logout()"><span class="material-symbols-rounded" style="font-size: 18px;">logout</span> Logout</a>
@@ -278,6 +280,7 @@
             }
         } else {
             authNav.innerHTML = `
+                <a href="/docs/"><span class="material-symbols-rounded" style="font-size: 18px;">menu_book</span> Docs</a>
                 <a href="/login">Login</a>
                 <a href="/register" class="primary-btn">Register</a>
             `;

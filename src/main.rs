@@ -14,6 +14,7 @@ use sqlx::postgres::PgPoolOptions;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use tera::Tera;
+use tower_http::services::ServeDir;
 use tower_http::trace::TraceLayer;
 use std::net::SocketAddr;
 use tower_governor::{governor::GovernorConfigBuilder, GovernorLayer, key_extractor::SmartIpKeyExtractor};
@@ -472,6 +473,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/sitemap.xml", get(sitemap_xml_handler))
         .route("/tos", get(tos_handler))
         .route("/privacy", get(privacy_handler))
+        .nest_service("/docs", ServeDir::new("docs/build"))
         
         .route("/api/search", get(search_api_handler))
         .route("/api/packages/{*path}", 

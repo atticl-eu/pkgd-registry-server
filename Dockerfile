@@ -15,6 +15,14 @@ RUN mkdir src && echo "fn main() {}" > src/main.rs && touch src/lib.rs && \
 COPY src ./src
 RUN touch src/lib.rs src/main.rs && cargo build --release
 
+# Docs build stage
+FROM node:22-alpine AS docs-builder
+WORKDIR /app/docs
+COPY docs/package.json docs/package-lock.json ./
+RUN npm ci
+COPY docs ./
+RUN npm run build
+
 # Runtime stage
 FROM alpine:latest
 WORKDIR /app
@@ -25,8 +33,9 @@ RUN apk add --no-cache ca-certificates libgcc libstdc++ openssl
 # Copy compiled binary from builder
 COPY --from=builder /app/target/release/pkgd-registry-server /usr/local/bin/
 
-# Copy templates and install script directly into runtime stage so edits don't invalidate Rust build
+# Copy templates, docs build, and install script directly into runtime stage so edits don't invalidate Rust build
 COPY templates /app/templates
+COPY --from=docs-builder /app/docs/build /app/docs/build
 COPY install.sh /app/install.sh
 
 # Ensure storage directory exists
