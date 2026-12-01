@@ -414,10 +414,10 @@
         async function updateProfile() {
             const payload = {
                 bio: document.getElementById('bio').value,
-                avatar_url: document.getElementById('avatar_url').value,
-                github_url: document.getElementById('github_url').value,
-                twitter_url: document.getElementById('twitter_url').value,
-                website_url: document.getElementById('website_url').value,
+                avatar_url: document.getElementById('avatar_url').value.trim(),
+                github_url: document.getElementById('github_url').value.trim(),
+                twitter_url: document.getElementById('twitter_url').value.trim(),
+                website_url: document.getElementById('website_url').value.trim(),
             };
 
             try {
@@ -433,7 +433,8 @@
                 if (res.ok) {
                     showMessage('Profile updated successfully!', 'success');
                 } else {
-                    showMessage('Failed to update profile.', 'error');
+                    const text = await res.text();
+                    showMessage(text || 'Failed to update profile.', 'error');
                 }
             } catch (err) { showMessage('An error occurred.', 'error'); }
         }

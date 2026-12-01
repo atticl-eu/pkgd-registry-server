@@ -1,7 +1,7 @@
 use axum::{
     extract::{State, Path},
     http::StatusCode,
-    response::IntoResponse,
+    response::{IntoResponse, Response},
     Json,
 };
 use std::sync::Arc;
@@ -239,40 +239,89 @@ pub async fn update_bio_handler(
     Ok((StatusCode::OK, "Bio updated successfully."))
 }
 
-fn is_valid_url(url_opt: &Option<String>) -> bool {
-    if let Some(url) = url_opt {
-        let trimmed = url.trim();
-        if !trimmed.is_empty() && !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
-            return false;
-        }
+pub fn normalize_optional_url(field_name: &str, url_opt: Option<String>) -> Result<Option<String>, String> {
+    let Some(raw) = url_opt else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
     }
-    true
+
+    let lower = trimmed.to_ascii_lowercase();
+    let (scheme, rest) = if lower.starts_with("https://") {
+        ("https://", &trimmed["https://".len()..])
+    } else if lower.starts_with("http://") {
+        ("http://", &trimmed["http://".len()..])
+    } else if !trimmed.contains("://")
+        && !trimmed.contains(':')
+        && trimmed.contains('.')
+        && !trimmed.starts_with('/')
+        && !trimmed.starts_with('@')
+    {
+        ("https://", trimmed)
+    } else {
+        return Err(format!("{} must be a valid http:// or https:// URL.", field_name));
+    };
+
+    if rest.is_empty() || rest.chars().any(char::is_whitespace) {
+        return Err(format!("{} must be a valid http:// or https:// URL.", field_name));
+    }
+
+    Ok(Some(format!("{}{}", scheme, rest)))
 }
 
 pub async fn update_profile_handler(
     State(state): State<Arc<AppState>>,
     user: AuthenticatedUser,
     Json(payload): Json<UpdateProfileRequest>,
-) -> Result<impl IntoResponse, StatusCode> {
-    if !is_valid_url(&payload.avatar_url) || !is_valid_url(&payload.github_url) || !is_valid_url(&payload.twitter_url) || !is_valid_url(&payload.website_url) {
-        return Err(StatusCode::BAD_REQUEST);
+) -> Response {
+    let has_avatar = payload.avatar_url.is_some();
+    let has_github = payload.github_url.is_some();
+    let has_twitter = payload.twitter_url.is_some();
+    let has_website = payload.website_url.is_some();
+
+    let mut urls: [Option<String>; 4] = [None, None, None, None];
+    for (slot, (label, raw)) in urls.iter_mut().zip([
+        ("Avatar URL", payload.avatar_url),
+        ("GitHub URL", payload.github_url),
+        ("Twitter URL", payload.twitter_url),
+        ("Website URL", payload.website_url),
+    ]) {
+        *slot = match normalize_optional_url(label, raw) {
+            Ok(v) => v,
+            Err(msg) => return (StatusCode::BAD_REQUEST, msg).into_response(),
+        };
+    }
+    let [avatar_url, github_url, twitter_url, website_url] = urls;
+
+    if let Err(e) = sqlx::query(
+        "UPDATE users
+         SET bio = COALESCE($1, bio),
+             avatar_url = CASE WHEN $2 THEN $3 ELSE avatar_url END,
+             github_url = CASE WHEN $4 THEN $5 ELSE github_url END,
+             twitter_url = CASE WHEN $6 THEN $7 ELSE twitter_url END,
+             website_url = CASE WHEN $8 THEN $9 ELSE website_url END
+         WHERE id = $10",
+    )
+    .bind(payload.bio)
+    .bind(has_avatar)
+    .bind(avatar_url)
+    .bind(has_github)
+    .bind(github_url)
+    .bind(has_twitter)
+    .bind(twitter_url)
+    .bind(has_website)
+    .bind(website_url)
+    .bind(user.id)
+    .execute(&state.db)
+    .await
+    {
+        tracing::error!("Failed to update profile: {}", e);
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
 
-    sqlx::query("UPDATE users SET bio = COALESCE($1, bio), avatar_url = COALESCE($2, avatar_url), github_url = $3, twitter_url = $4, website_url = $5 WHERE id = $6")
-        .bind(payload.bio)
-        .bind(payload.avatar_url)
-        .bind(payload.github_url)
-        .bind(payload.twitter_url)
-        .bind(payload.website_url)
-        .bind(user.id)
-        .execute(&state.db)
-        .await
-        .map_err(|e| {
-            tracing::error!("Failed to update profile: {}", e);
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
-
-    Ok((StatusCode::OK, "Profile updated successfully."))
+    (StatusCode::OK, "Profile updated successfully.").into_response()
 }
 
 

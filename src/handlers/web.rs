@@ -75,6 +75,20 @@ fn xml_escape(input: &str) -> String {
     out
 }
 
+fn resolve_avatar_url(avatar_url: Option<String>, seed: &str) -> String {
+    avatar_url
+        .filter(|s| {
+            let t = s.trim();
+            t.starts_with("https://") || t.starts_with("http://")
+        })
+        .unwrap_or_else(|| {
+            format!(
+                "https://www.gravatar.com/avatar/{:x}?d=identicon",
+                md5::compute(seed.to_lowercase())
+            )
+        })
+}
+
 fn serialize_json_ld(value: &serde_json::Value) -> String {
     serde_json::to_string(value)
         .unwrap_or_else(|_| "{}".to_string())
@@ -387,9 +401,7 @@ pub async fn user_profile_web_handler(
 
     let base_url = resolve_base_url(&headers);
     let canonical_url = format!("{}/users/{}", base_url, user_username);
-    let resolved_avatar = avatar_url.unwrap_or_else(|| {
-        format!("https://www.gravatar.com/avatar/{:x}?d=identicon", md5::compute(user_username.to_lowercase()))
-    });
+    let resolved_avatar = resolve_avatar_url(avatar_url, &user_username);
     let page_title = format!("{} | pkgd Registry", user_username);
     let meta_description = if user_bio.trim().is_empty() {
         format!(
@@ -512,9 +524,7 @@ pub async fn org_profile_web_handler(
 
     let base_url = resolve_base_url(&headers);
     let canonical_url = format!("{}/orgs/{}", base_url, org_name);
-    let resolved_avatar = avatar_url.unwrap_or_else(|| {
-        format!("https://www.gravatar.com/avatar/{:x}?d=identicon", md5::compute(org_name.to_lowercase()))
-    });
+    let resolved_avatar = resolve_avatar_url(avatar_url, &org_name);
     let page_title = format!("{} (@{}) | pkgd Registry", display_name, org_name);
     let meta_description = if bio.trim().is_empty() {
         format!(
