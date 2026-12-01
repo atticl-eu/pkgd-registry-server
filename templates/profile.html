@@ -3,21 +3,29 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {% set pkg_count = packages | length %}
+    {% if meta_description is defined %}
+        {% set resolved_meta_description = meta_description %}
+    {% elif bio %}
+        {% set resolved_meta_description = bio | truncate(length=160) %}
+    {% else %}
+        {% set resolved_meta_description = username ~ " on pkgd Registry — " ~ pkg_count ~ " published packages and " ~ total_downloads ~ " total downloads." %}
+    {% endif %}
     <title>{% if page_title is defined %}{{ page_title }}{% else %}{{ username }} | pkgd Registry{% endif %}</title>
-    <meta name="description" content="{{ meta_description }}">
+    <meta name="description" content="{{ resolved_meta_description }}">
     <meta name="robots" content="{% if is_suspended %}noindex, nofollow{% else %}index, follow{% endif %}">
     {% if canonical_url is defined %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
 
     <meta property="og:type" content="profile">
     <meta property="og:site_name" content="pkgd Registry">
     <meta property="og:title" content="{% if page_title is defined %}{{ page_title }}{% else %}{{ username }} | pkgd Registry{% endif %}">
-    <meta property="og:description" content="{{ meta_description }}">
+    <meta property="og:description" content="{{ resolved_meta_description }}">
     {% if canonical_url is defined %}<meta property="og:url" content="{{ canonical_url }}">{% endif %}
     {% if avatar_url %}<meta property="og:image" content="{{ avatar_url }}">{% endif %}
 
     <meta name="twitter:card" content="summary">
     <meta name="twitter:title" content="{% if page_title is defined %}{{ page_title }}{% else %}{{ username }} | pkgd Registry{% endif %}">
-    <meta name="twitter:description" content="{{ meta_description }}">
+    <meta name="twitter:description" content="{{ resolved_meta_description }}">
     {% if avatar_url %}<meta name="twitter:image" content="{{ avatar_url }}">{% endif %}
 
     {% if json_ld is defined %}<script type="application/ld+json">{{ json_ld | safe }}</script>{% endif %}

@@ -3,20 +3,28 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {% set pkg_label = display_name | default(value=manifest.name) %}
+    {% if meta_description is defined %}
+        {% set resolved_meta_description = meta_description %}
+    {% elif manifest.description %}
+        {% set resolved_meta_description = manifest.description | truncate(length=160) %}
+    {% else %}
+        {% set resolved_meta_description = "Install " ~ pkg_label ~ " v" ~ manifest.version ~ " from the pkgd Registry." %}
+    {% endif %}
     <title>{{ display_name | default(value=manifest.name) }} v{{ manifest.version }} | pkgd Registry</title>
-    <meta name="description" content="{{ meta_description }}">
+    <meta name="description" content="{{ resolved_meta_description }}">
     <meta name="robots" content="{% if safety_status == 'malware' %}noindex, nofollow{% else %}index, follow{% endif %}">
     {% if canonical_url is defined %}<link rel="canonical" href="{{ canonical_url }}">{% endif %}
 
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="pkgd Registry">
     <meta property="og:title" content="{{ display_name | default(value=manifest.name) }} v{{ manifest.version }} | pkgd Registry">
-    <meta property="og:description" content="{{ meta_description }}">
+    <meta property="og:description" content="{{ resolved_meta_description }}">
     {% if canonical_url is defined %}<meta property="og:url" content="{{ canonical_url }}">{% endif %}
 
     <meta name="twitter:card" content="summary">
     <meta name="twitter:title" content="{{ display_name | default(value=manifest.name) }} v{{ manifest.version }} | pkgd Registry">
-    <meta name="twitter:description" content="{{ meta_description }}">
+    <meta name="twitter:description" content="{{ resolved_meta_description }}">
 
     {% if json_ld is defined %}<script type="application/ld+json">{{ json_ld | safe }}</script>{% endif %}
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">

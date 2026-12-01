@@ -96,6 +96,13 @@ impl From<serde_json::Error> for AppError {
 
 impl From<tera::Error> for AppError {
     fn from(err: tera::Error) -> Self {
-        AppError::InternalError(format!("Template error: {}", err))
+        use std::error::Error as _;
+        let mut msg = format!("Template error: {}", err);
+        let mut source = err.source();
+        while let Some(cause) = source {
+            msg.push_str(&format!(": {}", cause));
+            source = cause.source();
+        }
+        AppError::InternalError(msg)
     }
 }
