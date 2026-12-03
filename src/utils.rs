@@ -365,3 +365,34 @@ pub fn dispatch_webhooks(
     });
 }
 
+pub const RESERVED_SCOPES: &[&str] = &[
+    "pkgd", "pkg", "pkgs", "pkgd-official", "pkgd-core", "pkgd-team", "pkgd-staff",
+    "pkgd-cli", "pkgd-sdk", "official", "core", "system", "internal", "staff",
+    "admin", "admins", "administrator", "mod", "mods", "moderator", "moderators",
+    "team", "support", "security", "ops", "infra", "dev", "devs", "root", "owner",
+    "founder", "bot", "bots", "sagitta", "baseos", "pebble", "nwrk", "ntp",
+    "atticl", "atticllabs", "atlassian", "std", "builtin", "lib", "runtime",
+    "kernel", "cli", "api", "sdk", "registry", "mirror", "proxy", "cdn",
+    "status", "docs", "help", "auth", "oauth", "billing", "enterprise", "pro",
+    "verified", "trusted", "test", "testing", "example", "examples", "demo",
+    "sandbox", "staging", "anonymous", "anon", "guest", "user", "users",
+    "unknown", "null", "undefined", "void", "none", "default", "public",
+    "private", "local", "localhost",
+];
+
+/// Normalize a scope/username by trimming whitespace and leading `@`, lowercasing,
+/// and stripping leading/trailing underscores or hyphens.
+pub fn normalize_scope_name(name: &str) -> String {
+    name.trim()
+        .trim_start_matches('@')
+        .to_lowercase()
+        .trim_matches(|c| c == '_' || c == '-')
+        .to_string()
+}
+
+/// Returns true if the normalized scope/username is reserved for staff/internal use.
+pub fn is_reserved_scope(name: &str) -> bool {
+    let normalized = normalize_scope_name(name);
+    !normalized.is_empty() && RESERVED_SCOPES.contains(&normalized.as_str())
+}
+

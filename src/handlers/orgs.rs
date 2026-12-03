@@ -49,6 +49,10 @@ pub async fn create_org_handler(
         return (StatusCode::BAD_REQUEST, "Organization name 'global' is reserved.").into_response();
     }
 
+    if crate::utils::is_reserved_scope(&name) && !user.is_admin() {
+        return (StatusCode::BAD_REQUEST, "This organization/scope name is reserved for staff/internal use.").into_response();
+    }
+
     // Check collision with users
     let user_exists: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE LOWER(username) = LOWER($1)")
         .bind(&name)

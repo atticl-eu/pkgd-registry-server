@@ -42,6 +42,10 @@ pub async fn register_handler(
         return (StatusCode::BAD_REQUEST, "Username 'global' is reserved.").into_response();
     }
 
+    if crate::utils::is_reserved_scope(&payload.username) {
+        return (StatusCode::BAD_REQUEST, "This username/scope is reserved for staff/internal use.").into_response();
+    }
+
     if payload.password.len() < 8 || payload.password.len() > 128 {
         return (StatusCode::BAD_REQUEST, "Password must be between 8 and 128 characters.").into_response();
     }
