@@ -257,12 +257,6 @@ pub async fn publish_handler(
         };
 
         let (namespace, pkg_name) = split_package_name(&manifest.name);
-        
-        // Restricted name check: only staff can use "pkgd" in package names
-        if manifest.name.to_lowercase().contains("pkgd") && user.tier != "staff" {
-             tracing::warn!("User {} tried to publish package with restricted name '{}'", user.username, manifest.name);
-             return Err(StatusCode::FORBIDDEN);
-        }
 
         // Authorization: User must own the namespace
         // Rule:
@@ -275,7 +269,7 @@ pub async fn publish_handler(
         if namespace == user_namespace {
             // Authorized personal namespace
         } else if namespace == "@global" {
-            if user.tier != "staff" && user.tier != "verified" {
+            if user.tier != "staff" && user.tier != "verified" && !user.is_admin() {
                 tracing::warn!("User {} tried to publish to @global but is not authorized.", user.username);
                 return Err(StatusCode::FORBIDDEN);
             }
@@ -325,6 +319,13 @@ pub async fn publish_handler(
         } else {
             tracing::warn!("User {} tried to publish to unauthorized namespace '{}'", user.username, namespace);
             return Err(StatusCode::FORBIDDEN);
+        }
+
+        // Restricted name check: only staff/admins or authorized @pkgd org publishers can use "pkgd" in package names
+        let is_authorized_pkgd_org = org_id_opt.is_some() && (namespace.eq_ignore_ascii_case("@pkgd") || namespace.to_lowercase().starts_with("@pkgd-"));
+        if manifest.name.to_lowercase().contains("pkgd") && !user.is_admin() && !is_authorized_pkgd_org {
+             tracing::warn!("User {} tried to publish package with restricted name '{}'", user.username, manifest.name);
+             return Err(StatusCode::FORBIDDEN);
         }
 
         // Malware scan before processing
@@ -388,7 +389,8 @@ pub async fn publish_handler(
                     return Err(StatusCode::FORBIDDEN);
                 }
             } else if let Some(uid) = owner_uid {
-                if uid != user.id && !user.is_admin() {
+                let org_authorized = org_id_opt.is_some();
+                if uid != user.id && !user.is_admin() && !org_authorized {
                     tracing::warn!("User {} tried to publish '{}' which they do not own!", user.username, manifest.name);
                     return Err(StatusCode::FORBIDDEN);
                 }
