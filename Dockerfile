@@ -18,7 +18,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,target=/app/target,sharing=locked \
     mkdir src && echo "fn main() {}" > src/main.rs && touch src/lib.rs && \
-    cargo build --release --locked && \
+    cargo build --release && \
     rm -rf src
 
 # Copy Rust source code and SQL migrations and build the real binary
@@ -28,7 +28,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,target=/app/target,sharing=locked \
     touch src/lib.rs src/main.rs && \
-    cargo build --release --locked && \
+    cargo build --release && \
     cp /app/target/release/pkgd-registry-server /usr/local/bin/pkgd-registry-server
 
 # Docs build stage (runs in parallel with Rust builder under BuildKit)
