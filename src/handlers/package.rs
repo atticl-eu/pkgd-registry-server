@@ -247,7 +247,11 @@ pub async fn package_version_download_handler(
     .await
     .map_err(|e| ApiError::InternalError(e.to_string()))??;
 
-    sqlx::query("INSERT INTO packages (name, namespace, package_name, downloads) VALUES ($1, $2, $3, 1) ON CONFLICT(name) DO UPDATE SET downloads = packages.downloads + 1")
+    sqlx::query(
+        "INSERT INTO packages (name, namespace, package_name, downloads)
+         VALUES ($1, $2, $3, 1)
+         ON CONFLICT(name) DO UPDATE SET downloads = COALESCE(packages.downloads, 0) + 1"
+    )
         .bind(&name)
         .bind(&namespace)
         .bind(&pkg_name)
@@ -738,9 +742,9 @@ pub async fn download_handler(
     .await
     .map_err(|e| ApiError::InternalError(e.to_string()))??;
 
-    // Extract package name and version from target_path:
+    // Extract namespace, package name, and version from target_path:
     // path structure: ./storage/packages/<namespace>/<pkg_name>/<version>/<filename>
-    let (pkg_full_name, version) = {
+    let (pkg_ns, pkg_short_name, pkg_full_name, version) = {
         let comps: Vec<String> = target_path.components()
             .map(|c| c.as_os_str().to_string_lossy().to_string())
             .collect();
@@ -748,14 +752,25 @@ pub async fn download_handler(
             let ver = comps[comps.len() - 2].clone();
             let pkg = comps[comps.len() - 3].clone();
             let ns = comps[comps.len() - 4].clone();
-            let full = if ns.starts_with('@') {
-                format!("{}/{}", ns, pkg)
-            } else {
-                pkg
+            // Prefer exact manifest.name from sibling package.json if available
+            let manifest_name = match target_path.parent() {
+                Some(dir) => tokio::fs::read_to_string(dir.join("package.json"))
+                    .await
+                    .ok()
+                    .and_then(|raw| serde_json::from_str::<PackageManifest>(&raw).ok())
+                    .map(|m| m.name),
+                None => None,
             };
-            (full, ver)
+            let full = manifest_name.unwrap_or_else(|| {
+                if ns.starts_with('@') {
+                    format!("{}/{}", ns, pkg)
+                } else {
+                    pkg.clone()
+                }
+            });
+            (ns, pkg, full, ver)
         } else {
-            ("".to_string(), "".to_string())
+            (String::new(), String::new(), String::new(), String::new())
         }
     };
 
@@ -769,12 +784,42 @@ pub async fn download_handler(
 
     let file_bytes = tokio::fs::read(&target_path).await?;
 
-    // Increment download count using canonical pkg_full_name (works for hyphenated names and multi-arch suffixes)
+    // Increment download count reliably for both scoped (`@ns/pkg`) and legacy `@global` (`pkg`) rows
     if !pkg_full_name.is_empty() {
-        let _ = sqlx::query("UPDATE packages SET downloads = downloads + 1 WHERE name = $1")
-            .bind(&pkg_full_name)
-            .execute(&state.db)
-            .await;
+        let update_res = sqlx::query(
+            "UPDATE packages
+             SET downloads = COALESCE(downloads, 0) + 1
+             WHERE name = $1
+                OR (namespace = $2 AND package_name = $3)
+                OR ($2 = '@global' AND name = $3)"
+        )
+        .bind(&pkg_full_name)
+        .bind(&pkg_ns)
+        .bind(&pkg_short_name)
+        .execute(&state.db)
+        .await;
+
+        match update_res {
+            Ok(r) if r.rows_affected() == 0 => {
+                if let Err(e) = sqlx::query(
+                    "INSERT INTO packages (name, namespace, package_name, downloads)
+                     VALUES ($1, $2, $3, 1)
+                     ON CONFLICT (name) DO UPDATE SET downloads = COALESCE(packages.downloads, 0) + 1"
+                )
+                .bind(&pkg_full_name)
+                .bind(&pkg_ns)
+                .bind(&pkg_short_name)
+                .execute(&state.db)
+                .await
+                {
+                    tracing::warn!("Failed to upsert download count for '{}': {}", pkg_full_name, e);
+                }
+            }
+            Err(e) => {
+                tracing::warn!("Failed to increment download count for '{}': {}", pkg_full_name, e);
+            }
+            Ok(_) => {}
+        }
     }
 
     let headers = [
