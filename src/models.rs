@@ -208,6 +208,19 @@ pub struct AdminPaginationParams {
     pub q: Option<String>,
     pub page: Option<u32>,
     pub limit: Option<u32>,
+    pub filter: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct AdminResetPasswordRequest {
+    pub new_password: String,
+}
+
+#[derive(Deserialize)]
+pub struct AdminDeprecateRequest {
+    pub name: String,
+    pub is_deprecated: bool,
+    pub message: Option<String>,
 }
 
 #[derive(Serialize)]

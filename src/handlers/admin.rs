@@ -7,10 +7,15 @@ use axum::{
 use std::sync::Arc;
 use crate::state::{AppState, AuthenticatedUser};
 use crate::models::{
-    PackageDisplay, UserDisplay, UpgradeRequest, VerifyRequest, 
+    PackageDisplay, UserDisplay, UpgradeRequest, VerifyRequest,
     AdminPaginationParams, PaginatedResponse, UserVerifyRequest,
     UpdateSafetyRequest, UpdateSuspensionRequest, AdminBadgesRequest,
     AdminRoleRequest, AdminOrgDisplay, VerifyOrgRequest, AuditLogEntry,
+    AdminResetPasswordRequest, AdminDeprecateRequest,
+};
+use argon2::{
+    password_hash::{rand_core::OsRng, PasswordHasher, SaltString},
+    Argon2,
 };
 use crate::utils::{split_package_name, is_valid_package_name, record_audit_log};
 
@@ -58,6 +63,9 @@ pub async fn toggle_suspension_handler(
     if !user.is_moderator_or_admin() || !user.has_scope("admin") {
         return Err(StatusCode::FORBIDDEN);
     }
+    if payload.is_suspended && user.username.eq_ignore_ascii_case(&payload.username) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
 
     sqlx::query("UPDATE users SET is_suspended = $1 WHERE username = $2")
         .bind(payload.is_suspended)
@@ -96,11 +104,19 @@ pub async fn api_dashboard_handler(
     let offset = ((page - 1) as i64) * limit;
     let search = params.q.unwrap_or_default();
     let search_pattern = format!("%{}%", search);
+    let safety_filter = params
+        .filter
+        .as_deref()
+        .filter(|f| ["safe", "unsure", "malware"].contains(f));
 
     let db_packages: Vec<(String, String, String, i64, bool, String)> = sqlx::query_as(
-        "SELECT name, namespace, package_name, downloads, is_verified, safety_status FROM packages WHERE name ILIKE $1 ORDER BY name ASC LIMIT $2 OFFSET $3"
+        "SELECT name, namespace, package_name, downloads, is_verified, safety_status
+         FROM packages
+         WHERE name ILIKE $1 AND ($2::TEXT IS NULL OR safety_status = $2)
+         ORDER BY name ASC LIMIT $3 OFFSET $4"
     )
     .bind(&search_pattern)
+    .bind(safety_filter)
     .bind(limit)
     .bind(offset)
     .fetch_all(&state.db)
@@ -110,8 +126,11 @@ pub async fn api_dashboard_handler(
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 
-    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM packages WHERE name ILIKE $1")
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM packages WHERE name ILIKE $1 AND ($2::TEXT IS NULL OR safety_status = $2)"
+    )
         .bind(&search_pattern)
+        .bind(safety_filter)
         .fetch_one(&state.db)
         .await
         .map_err(|e| {
@@ -158,11 +177,25 @@ pub async fn api_list_users_handler(
     let offset = ((page - 1) as i64) * limit;
     let search = params.q.unwrap_or_default();
     let search_pattern = format!("%{}%", search);
+    let user_filter = params
+        .filter
+        .as_deref()
+        .filter(|f| ["suspended", "staff", "verified"].contains(f));
 
     let users: Vec<UserDisplay> = sqlx::query_as::<_, UserDisplay>(
-        "SELECT username, role, badges, tier, is_verified, is_suspended FROM users WHERE username ILIKE $1 ORDER BY username ASC LIMIT $2 OFFSET $3"
+        "SELECT username, role, badges, tier, is_verified, is_suspended
+         FROM users
+         WHERE username ILIKE $1
+           AND (
+             $2::TEXT IS NULL
+             OR ($2 = 'suspended' AND is_suspended = TRUE)
+             OR ($2 = 'staff' AND (role IN ('admin', 'moderator') OR tier = 'staff'))
+             OR ($2 = 'verified' AND is_verified = TRUE)
+           )
+         ORDER BY username ASC LIMIT $3 OFFSET $4"
     )
     .bind(&search_pattern)
+    .bind(user_filter)
     .bind(limit)
     .bind(offset)
     .fetch_all(&state.db)
@@ -172,8 +205,18 @@ pub async fn api_list_users_handler(
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 
-    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE username ILIKE $1")
+    let total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM users
+         WHERE username ILIKE $1
+           AND (
+             $2::TEXT IS NULL
+             OR ($2 = 'suspended' AND is_suspended = TRUE)
+             OR ($2 = 'staff' AND (role IN ('admin', 'moderator') OR tier = 'staff'))
+             OR ($2 = 'verified' AND is_verified = TRUE)
+           )"
+    )
         .bind(&search_pattern)
+        .bind(user_filter)
         .fetch_one(&state.db)
         .await
         .map_err(|e| {
@@ -720,11 +763,19 @@ pub async fn api_audit_logs_handler(
     let offset = (page - 1) * limit;
     let search_query = params.q.unwrap_or_default();
     let search_pattern = format!("%{}%", search_query);
+    let action_prefix = params
+        .filter
+        .as_deref()
+        .filter(|f| ["package.", "user.", "org."].contains(f))
+        .map(|f| format!("{}%", f));
 
     let total: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM audit_logs WHERE actor_name ILIKE $1 OR action ILIKE $1 OR target_id ILIKE $1"
+        "SELECT COUNT(*) FROM audit_logs
+         WHERE (actor_name ILIKE $1 OR action ILIKE $1 OR target_id ILIKE $1)
+           AND ($2::TEXT IS NULL OR action LIKE $2)"
     )
     .bind(&search_pattern)
+    .bind(&action_prefix)
     .fetch_one(&state.db)
     .await
     .map_err(|e| {
@@ -735,11 +786,13 @@ pub async fn api_audit_logs_handler(
     let items: Vec<AuditLogEntry> = sqlx::query_as(
         "SELECT id, actor_id, actor_name, action, target_type, target_id, COALESCE(details, '') AS details, created_at
          FROM audit_logs
-         WHERE actor_name ILIKE $1 OR action ILIKE $1 OR target_id ILIKE $1
+         WHERE (actor_name ILIKE $1 OR action ILIKE $1 OR target_id ILIKE $1)
+           AND ($2::TEXT IS NULL OR action LIKE $2)
          ORDER BY created_at DESC
-         LIMIT $2 OFFSET $3"
+         LIMIT $3 OFFSET $4"
     )
     .bind(&search_pattern)
+    .bind(&action_prefix)
     .bind(limit as i64)
     .bind(offset as i64)
     .fetch_all(&state.db)
@@ -757,5 +810,269 @@ pub async fn api_audit_logs_handler(
         page,
         total_pages: total_pages.max(1),
     }))
+}
+
+/// DELETE /api/admin/users/{username} - Permanently delete a user and their personal packages/tokens.
+pub async fn admin_delete_user_handler(
+    State(state): State<Arc<AppState>>,
+    user: AuthenticatedUser,
+    Path(username): Path<String>,
+) -> Result<impl IntoResponse, StatusCode> {
+    if !user.is_admin() || !user.has_scope("admin") {
+        return Err(StatusCode::FORBIDDEN);
+    }
+
+    if user.username.eq_ignore_ascii_case(&username) {
+        return Ok((StatusCode::BAD_REQUEST, "Cannot delete your own account.").into_response());
+    }
+
+    let target: Option<(i64, String)> = sqlx::query_as(
+        "SELECT id, username FROM users WHERE LOWER(username) = LOWER($1)"
+    )
+    .bind(&username)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|e| {
+        tracing::error!("Failed to lookup user for deletion: {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    let (target_id, canonical_username) = target.ok_or(StatusCode::NOT_FOUND)?;
+    let user_ns = format!("@{}", canonical_username);
+
+    let mut tx = state.db.begin().await.map_err(|e| {
+        tracing::error!("Failed to begin tx for user deletion: {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    let user_packages: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM packages WHERE LOWER(namespace) = LOWER($1)"
+    )
+    .bind(&user_ns)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|e| {
+        tracing::error!("Failed to fetch user packages for deletion: {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    sqlx::query("DELETE FROM package_owners WHERE user_id = $1 OR LOWER(namespace) = LOWER($2)")
+        .bind(target_id)
+        .bind(&user_ns)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| {
+            tracing::error!("Failed to delete user package_owners: {}", e);
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+
+    sqlx::query("DELETE FROM packages WHERE LOWER(namespace) = LOWER($1)")
+        .bind(&user_ns)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| {
+            tracing::error!("Failed to delete user packages: {}", e);
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(target_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| {
+            tracing::error!("Failed to delete user row: {}", e);
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+
+    tx.commit().await.map_err(|e| {
+        tracing::error!("Failed to commit user deletion tx: {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    {
+        let mut index = state.package_index.write().await;
+        for pkg_name in &user_packages {
+            index.remove(pkg_name);
+        }
+    }
+
+    let user_dir = format!("./storage/packages/{}", user_ns);
+    {
+        let mut map = state.file_map.write().await;
+        let path_prefix = format!("{}/", user_dir);
+        let key_prefix = format!("{}/", user_ns);
+        map.retain(|k, v| !k.starts_with(&key_prefix) && !v.starts_with(&path_prefix) && v != &user_dir);
+    }
+
+    tokio::task::spawn_blocking(move || {
+        let path = std::path::Path::new(&user_dir);
+        if path.exists()
+            && let Ok(canonical) = path.canonicalize()
+        {
+            let storage_root = std::fs::canonicalize("./storage/packages")
+                .unwrap_or_else(|_| std::path::PathBuf::from("./storage/packages"));
+            if canonical.starts_with(&storage_root)
+                && let Err(e) = std::fs::remove_dir_all(&canonical)
+            {
+                tracing::error!("Failed to remove user storage dir {:?}: {}", canonical, e);
+            }
+        }
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    record_audit_log(
+        state.db.clone(),
+        Some(user.id),
+        &user.username,
+        "user.delete",
+        "user",
+        &canonical_username,
+        format!("removed_packages={}", user_packages.len()),
+    );
+
+    Ok((StatusCode::OK, "User deleted successfully.").into_response())
+}
+
+/// POST /api/admin/users/{username}/revoke-sessions - Force-logout a user and revoke all PATs.
+pub async fn admin_revoke_user_sessions_handler(
+    State(state): State<Arc<AppState>>,
+    user: AuthenticatedUser,
+    Path(username): Path<String>,
+) -> Result<impl IntoResponse, StatusCode> {
+    if !user.is_admin() || !user.has_scope("admin") {
+        return Err(StatusCode::FORBIDDEN);
+    }
+
+    let target: Option<(i64, String)> = sqlx::query_as(
+        "SELECT id, username FROM users WHERE LOWER(username) = LOWER($1)"
+    )
+    .bind(&username)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let (target_id, canonical_username) = target.ok_or(StatusCode::NOT_FOUND)?;
+
+    let sessions = sqlx::query("DELETE FROM api_tokens WHERE user_id = $1")
+        .bind(target_id)
+        .execute(&state.db)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let pats = sqlx::query("DELETE FROM personal_access_tokens WHERE user_id = $1")
+        .bind(target_id)
+        .execute(&state.db)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    record_audit_log(
+        state.db.clone(),
+        Some(user.id),
+        &user.username,
+        "user.revoke_sessions",
+        "user",
+        &canonical_username,
+        format!("sessions={}, pats={}", sessions.rows_affected(), pats.rows_affected()),
+    );
+
+    Ok(Json(serde_json::json!({
+        "username": canonical_username,
+        "revoked_sessions": sessions.rows_affected(),
+        "revoked_pats": pats.rows_affected()
+    })))
+}
+
+/// POST /api/admin/users/{username}/reset-password - Admin password reset (invalidates existing sessions).
+pub async fn admin_reset_password_handler(
+    State(state): State<Arc<AppState>>,
+    user: AuthenticatedUser,
+    Path(username): Path<String>,
+    Json(payload): Json<AdminResetPasswordRequest>,
+) -> Result<StatusCode, StatusCode> {
+    if !user.is_admin() || !user.has_scope("admin") {
+        return Err(StatusCode::FORBIDDEN);
+    }
+
+    if payload.new_password.len() < 8 || payload.new_password.len() > 128 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+
+    let target: Option<(i64, String)> = sqlx::query_as(
+        "SELECT id, username FROM users WHERE LOWER(username) = LOWER($1)"
+    )
+    .bind(&username)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let (target_id, canonical_username) = target.ok_or(StatusCode::NOT_FOUND)?;
+
+    let salt = SaltString::generate(&mut OsRng);
+    let new_hash = Argon2::default()
+        .hash_password(payload.new_password.as_bytes(), &salt)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .to_string();
+
+    sqlx::query("UPDATE users SET password_hash = $1 WHERE id = $2")
+        .bind(&new_hash)
+        .bind(target_id)
+        .execute(&state.db)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let _ = sqlx::query("DELETE FROM api_tokens WHERE user_id = $1")
+        .bind(target_id)
+        .execute(&state.db)
+        .await;
+
+    record_audit_log(
+        state.db.clone(),
+        Some(user.id),
+        &user.username,
+        "user.reset_password",
+        "user",
+        &canonical_username,
+        "sessions_revoked=true",
+    );
+
+    Ok(StatusCode::OK)
+}
+
+/// POST /api/admin/deprecate - Deprecate or undeprecate any package as staff.
+pub async fn admin_toggle_deprecate_handler(
+    State(state): State<Arc<AppState>>,
+    user: AuthenticatedUser,
+    Json(payload): Json<AdminDeprecateRequest>,
+) -> Result<StatusCode, StatusCode> {
+    if !user.is_moderator_or_admin() || !user.has_scope("admin") {
+        return Err(StatusCode::FORBIDDEN);
+    }
+
+    let msg = payload.message.unwrap_or_default().trim().to_string();
+    let res = sqlx::query(
+        "UPDATE packages SET is_deprecated = $1, deprecation_message = $2, updated_at = CURRENT_TIMESTAMP WHERE name = $3"
+    )
+    .bind(payload.is_deprecated)
+    .bind(&msg)
+    .bind(&payload.name)
+    .execute(&state.db)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    if res.rows_affected() == 0 {
+        return Err(StatusCode::NOT_FOUND);
+    }
+
+    record_audit_log(
+        state.db.clone(),
+        Some(user.id),
+        &user.username,
+        if payload.is_deprecated { "package.deprecate" } else { "package.undeprecate" },
+        "package",
+        &payload.name,
+        &msg,
+    );
+
+    Ok(StatusCode::OK)
 }
 

@@ -20,7 +20,9 @@ use tower_http::trace::TraceLayer;
 use crate::handlers::{
     admin::{
         admin_badges_handler, admin_delete_org_handler, admin_delete_package_handler,
-        admin_role_handler, api_audit_logs_handler, api_dashboard_handler, api_list_orgs_handler,
+        admin_delete_user_handler, admin_reset_password_handler,
+        admin_revoke_user_sessions_handler, admin_role_handler, admin_toggle_deprecate_handler,
+        api_audit_logs_handler, api_dashboard_handler, api_list_orgs_handler,
         api_list_users_handler, toggle_org_verify_handler, toggle_safety_handler,
         toggle_suspension_handler, toggle_user_verify_handler, toggle_verify_handler,
         upgrade_user_handler,
@@ -189,6 +191,19 @@ pub fn build_router(shared_state: Arc<AppState>) -> Router {
         )
         .route("/api/admin/dashboard", get(api_dashboard_handler))
         .route("/api/admin/users", get(api_list_users_handler))
+        .route(
+            "/api/admin/users/{username}",
+            axum::routing::delete(admin_delete_user_handler),
+        )
+        .route(
+            "/api/admin/users/{username}/revoke-sessions",
+            post(admin_revoke_user_sessions_handler),
+        )
+        .route(
+            "/api/admin/users/{username}/reset-password",
+            post(admin_reset_password_handler),
+        )
+        .route("/api/admin/deprecate", post(admin_toggle_deprecate_handler))
         .route("/api/admin/verify", post(toggle_verify_handler))
         .route("/api/admin/verify-user", post(toggle_user_verify_handler))
         .route("/api/admin/safety", post(toggle_safety_handler))

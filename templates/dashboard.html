@@ -104,6 +104,15 @@
         .btn-success:hover { background: rgba(16, 185, 129, 0.12); border-color: var(--success); color: var(--success); }
         .btn-primary { background: var(--atticl-purple); border-color: var(--atticl-purple); color: var(--atticl-white); }
         .btn-primary:hover { opacity: 0.9; color: var(--atticl-white); }
+        .btn:disabled { opacity: 0.35; cursor: not-allowed; pointer-events: none; }
+        .filter-pills { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+        .filter-pill { background: var(--atticl-black); border: 1px solid var(--atticl-border); color: var(--atticl-text-muted); padding: 5px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; font-family: inherit; cursor: pointer; transition: all 0.15s; }
+        .filter-pill:hover { color: var(--atticl-white); border-color: var(--atticl-purple); }
+        .filter-pill.active { background: rgba(143, 91, 253, 0.18); border-color: var(--atticl-purple); color: var(--atticl-white); }
+        .modal-label { display: block; font-size: 0.82rem; font-weight: 600; color: var(--atticl-text-muted); margin: 12px 0 6px; }
+        .modal-input { width: 100%; background: var(--atticl-black); color: var(--atticl-white); border: 1px solid var(--atticl-border); padding: 10px 12px; border-radius: 6px; font-family: inherit; font-size: 0.9rem; }
+        .modal-input:focus { border-color: var(--atticl-purple); }
+        .member-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; background: var(--atticl-black); border: 1px solid var(--atticl-border); border-radius: 6px; margin-bottom: 8px; }
 
         select { background: var(--atticl-black); color: var(--atticl-white); border: 1px solid var(--atticl-border); padding: 6px 10px; border-radius: 6px; font-family: inherit; font-size: 0.85rem; cursor: pointer; }
         select:focus { border-color: var(--atticl-purple); }
@@ -210,13 +219,19 @@
         <div id="packages-section">
             <div class="toolbar">
                 <div class="search-container">
-                    <span class="material-symbols-rounded">search</span>
-                    <input type="text" id="package-search" placeholder="Search packages..." oninput="debounceSearch('packages')">
+                    <span class="material-symbols-rounded" aria-hidden="true">search</span>
+                    <input type="text" id="package-search" aria-label="Search packages" placeholder="Search packages..." oninput="debounceSearch('packages')">
+                </div>
+                <div class="filter-pills" role="group" aria-label="Filter packages by safety">
+                    <button type="button" class="filter-pill active" data-filter-type="packages" data-filter-val="" onclick="setFilter('packages', '', this)">All</button>
+                    <button type="button" class="filter-pill" data-filter-type="packages" data-filter-val="safe" onclick="setFilter('packages', 'safe', this)">Safe</button>
+                    <button type="button" class="filter-pill" data-filter-type="packages" data-filter-val="unsure" onclick="setFilter('packages', 'unsure', this)">Unsure</button>
+                    <button type="button" class="filter-pill" data-filter-type="packages" data-filter-val="malware" onclick="setFilter('packages', 'malware', this)">Malware</button>
                 </div>
                 <div class="toolbar-right">
                     <div class="limit-container">
                         <span>Rows:</span>
-                        <select id="package-limit" onchange="changeLimit('packages')">
+                        <select id="package-limit" aria-label="Packages per page" onchange="changeLimit('packages')">
                             <option value="10">10</option>
                             <option value="25">25</option>
                             <option value="50">50</option>
@@ -257,13 +272,19 @@
         <div id="users-section" class="hidden">
             <div class="toolbar">
                 <div class="search-container">
-                    <span class="material-symbols-rounded">search</span>
-                    <input type="text" id="user-search" placeholder="Search users..." oninput="debounceSearch('users')">
+                    <span class="material-symbols-rounded" aria-hidden="true">search</span>
+                    <input type="text" id="user-search" aria-label="Search users" placeholder="Search users..." oninput="debounceSearch('users')">
+                </div>
+                <div class="filter-pills" role="group" aria-label="Filter users">
+                    <button type="button" class="filter-pill active" data-filter-type="users" data-filter-val="" onclick="setFilter('users', '', this)">All</button>
+                    <button type="button" class="filter-pill" data-filter-type="users" data-filter-val="suspended" onclick="setFilter('users', 'suspended', this)">Suspended</button>
+                    <button type="button" class="filter-pill" data-filter-type="users" data-filter-val="staff" onclick="setFilter('users', 'staff', this)">Staff</button>
+                    <button type="button" class="filter-pill" data-filter-type="users" data-filter-val="verified" onclick="setFilter('users', 'verified', this)">Verified</button>
                 </div>
                 <div class="toolbar-right">
                     <div class="limit-container">
                         <span>Rows:</span>
-                        <select id="user-limit" onchange="changeLimit('users')">
+                        <select id="user-limit" aria-label="Users per page" onchange="changeLimit('users')">
                             <option value="10">10</option>
                             <option value="25">25</option>
                             <option value="50">50</option>
@@ -304,13 +325,16 @@
         <div id="orgs-section" class="hidden">
             <div class="toolbar">
                 <div class="search-container">
-                    <span class="material-symbols-rounded">search</span>
-                    <input type="text" id="org-search" placeholder="Search organizations..." oninput="debounceSearch('orgs')">
+                    <span class="material-symbols-rounded" aria-hidden="true">search</span>
+                    <input type="text" id="org-search" aria-label="Search organizations" placeholder="Search organizations..." oninput="debounceSearch('orgs')">
                 </div>
                 <div class="toolbar-right">
+                    <button type="button" class="btn btn-primary" onclick="openCreateOrgModal()">
+                        <span class="material-symbols-rounded" style="font-size: 18px;" aria-hidden="true">add_business</span> Create Org
+                    </button>
                     <div class="limit-container">
                         <span>Rows:</span>
-                        <select id="org-limit" onchange="changeLimit('orgs')">
+                        <select id="org-limit" aria-label="Organizations per page" onchange="changeLimit('orgs')">
                             <option value="10">10</option>
                             <option value="25">25</option>
                             <option value="50">50</option>
@@ -348,13 +372,19 @@
         <div id="audits-section" class="hidden">
             <div class="toolbar">
                 <div class="search-container">
-                    <span class="material-symbols-rounded">search</span>
-                    <input type="text" id="audit-search" placeholder="Filter by actor, action, or target..." oninput="debounceSearch('audits')">
+                    <span class="material-symbols-rounded" aria-hidden="true">search</span>
+                    <input type="text" id="audit-search" aria-label="Filter audit log" placeholder="Filter by actor, action, or target..." oninput="debounceSearch('audits')">
+                </div>
+                <div class="filter-pills" role="group" aria-label="Filter audit log by category">
+                    <button type="button" class="filter-pill active" data-filter-type="audits" data-filter-val="" onclick="setFilter('audits', '', this)">All</button>
+                    <button type="button" class="filter-pill" data-filter-type="audits" data-filter-val="package." onclick="setFilter('audits', 'package.', this)">Packages</button>
+                    <button type="button" class="filter-pill" data-filter-type="audits" data-filter-val="user." onclick="setFilter('audits', 'user.', this)">Users</button>
+                    <button type="button" class="filter-pill" data-filter-type="audits" data-filter-val="org." onclick="setFilter('audits', 'org.', this)">Orgs</button>
                 </div>
                 <div class="toolbar-right">
                     <div class="limit-container">
                         <span>Rows:</span>
-                        <select id="audit-limit" onchange="changeLimit('audits')">
+                        <select id="audit-limit" aria-label="Audit entries per page" onchange="changeLimit('audits')">
                             <option value="25">25</option>
                             <option value="50">50</option>
                             <option value="100">100</option>
@@ -416,7 +446,121 @@
         </div>
     </div>
 
-    <div id="toast-container"></div>
+    <!-- Generic Confirmation Modal -->
+    <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title" id="confirm-modal-title">Confirm Action</h3>
+                <button type="button" class="btn" id="confirm-modal-x" aria-label="Close modal" style="padding: 4px 8px;">
+                    <span class="material-symbols-rounded" style="font-size: 18px;" aria-hidden="true">close</span>
+                </button>
+            </div>
+            <p id="confirm-modal-desc" style="color: var(--atticl-text-muted); font-size: 0.9rem; margin: 0; line-height: 1.5;"></p>
+            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+                <button type="button" class="btn" id="confirm-modal-cancel">Cancel</button>
+                <button type="button" class="btn btn-danger" id="confirm-modal-ok">Confirm</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Reset User Password Modal -->
+    <div id="reset-pw-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="reset-pw-title" onclick="if(event.target === this) closeModal('reset-pw-modal')">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title" id="reset-pw-title">
+                    <span class="material-symbols-rounded" style="color: var(--atticl-purple);" aria-hidden="true">lock_reset</span>
+                    Reset Password: <span id="reset-pw-username" style="color: var(--atticl-purple);"></span>
+                </h3>
+                <button type="button" class="btn" onclick="closeModal('reset-pw-modal')" aria-label="Close modal" style="padding: 4px 8px;">
+                    <span class="material-symbols-rounded" style="font-size: 18px;" aria-hidden="true">close</span>
+                </button>
+            </div>
+            <p style="color: var(--atticl-text-muted); font-size: 0.85rem; margin: 0;">Sets a new password and revokes all active web sessions for this user.</p>
+            <label for="reset-pw-input" class="modal-label">New Password (8–128 chars)</label>
+            <input type="password" id="reset-pw-input" class="modal-input" minlength="8" maxlength="128" autocomplete="new-password" placeholder="Enter new password">
+            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px;">
+                <button type="button" class="btn" onclick="closeModal('reset-pw-modal')">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="submitResetPassword()">Reset Password</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Deprecate Package Modal -->
+    <div id="deprecate-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="deprecate-modal-title" onclick="if(event.target === this) closeModal('deprecate-modal')">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title" id="deprecate-modal-title">
+                    <span class="material-symbols-rounded" style="color: var(--warning);" aria-hidden="true">announcement</span>
+                    Deprecate: <span id="deprecate-pkg-name" style="color: var(--atticl-purple);"></span>
+                </h3>
+                <button type="button" class="btn" onclick="closeModal('deprecate-modal')" aria-label="Close modal" style="padding: 4px 8px;">
+                    <span class="material-symbols-rounded" style="font-size: 18px;" aria-hidden="true">close</span>
+                </button>
+            </div>
+            <label for="deprecate-msg-input" class="modal-label">Deprecation Message (optional)</label>
+            <input type="text" id="deprecate-msg-input" class="modal-input" placeholder="e.g. Replaced by @org/new-pkg">
+            <div style="display: flex; justify-content: space-between; gap: 10px; margin-top: 18px; flex-wrap: wrap;">
+                <button type="button" class="btn btn-success" onclick="submitAdminDeprecate(false)">Remove Deprecation</button>
+                <div style="display: flex; gap: 8px;">
+                    <button type="button" class="btn" onclick="closeModal('deprecate-modal')">Cancel</button>
+                    <button type="button" class="btn btn-primary" onclick="submitAdminDeprecate(true)">Mark Deprecated</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Create Organization Modal -->
+    <div id="create-org-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="create-org-title" onclick="if(event.target === this) closeModal('create-org-modal')">
+        <div class="modal">
+            <div class="modal-header">
+                <h3 class="modal-title" id="create-org-title">
+                    <span class="material-symbols-rounded" style="color: var(--atticl-purple);" aria-hidden="true">add_business</span>
+                    Create Organization
+                </h3>
+                <button type="button" class="btn" onclick="closeModal('create-org-modal')" aria-label="Close modal" style="padding: 4px 8px;">
+                    <span class="material-symbols-rounded" style="font-size: 18px;" aria-hidden="true">close</span>
+                </button>
+            </div>
+            <label for="dash-org-slug" class="modal-label">Slug (namespace @name)</label>
+            <input type="text" id="dash-org-slug" class="modal-input" placeholder="e.g. pkgd-core">
+            <label for="dash-org-display" class="modal-label">Display Name</label>
+            <input type="text" id="dash-org-display" class="modal-input" placeholder="e.g. pkgd Core">
+            <label for="dash-org-bio" class="modal-label">Bio (optional)</label>
+            <input type="text" id="dash-org-bio" class="modal-input" placeholder="Short description">
+            <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px;">
+                <button type="button" class="btn" onclick="closeModal('create-org-modal')">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="submitCreateOrg()">Create</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Organization Members Modal -->
+    <div id="org-members-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="org-members-title" onclick="if(event.target === this) closeModal('org-members-modal')">
+        <div class="modal" style="max-width: 540px;">
+            <div class="modal-header">
+                <h3 class="modal-title" id="org-members-title">
+                    <span class="material-symbols-rounded" style="color: var(--atticl-purple);" aria-hidden="true">group</span>
+                    Members: <span id="org-members-name" style="color: var(--atticl-purple);"></span>
+                </h3>
+                <button type="button" class="btn" onclick="closeModal('org-members-modal')" aria-label="Close modal" style="padding: 4px 8px;">
+                    <span class="material-symbols-rounded" style="font-size: 18px;" aria-hidden="true">close</span>
+                </button>
+            </div>
+            <div style="display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap;">
+                <input type="text" id="dash-org-add-user" class="modal-input" style="flex: 1; min-width: 140px;" aria-label="Username to add" placeholder="Username">
+                <select id="dash-org-add-role" aria-label="Member role">
+                    <option value="member">Member</option>
+                    <option value="maintainer">Maintainer</option>
+                    <option value="admin">Admin</option>
+                    <option value="owner">Owner</option>
+                </select>
+                <button type="button" class="btn btn-primary" onclick="submitDashAddOrgMember()">Add</button>
+            </div>
+            <div id="dash-org-members-list" style="max-height: 280px; overflow-y: auto;"></div>
+        </div>
+    </div>
+
+    <div id="toast-container" aria-live="polite"></div>
 
     <script>
         const VALID_BADGES = ['official', 'verified', 'partner', 'vendor', 'audited', 'contributor', 'supporter', 'beta_tester'];
@@ -425,15 +569,71 @@
         const SAFETY_STATUSES = ['safe', 'unsure', 'malware'];
 
         let state = {
-            packages: { page: 1, limit: 10, search: '', totalPages: 1 },
-            users: { page: 1, limit: 10, search: '', totalPages: 1 },
-            orgs: { page: 1, limit: 10, search: '', totalPages: 1 },
-            audits: { page: 1, limit: 25, search: '', totalPages: 1 },
+            packages: { page: 1, limit: 10, search: '', filter: '', totalPages: 1 },
+            users: { page: 1, limit: 10, search: '', filter: '', totalPages: 1 },
+            orgs: { page: 1, limit: 10, search: '', filter: '', totalPages: 1 },
+            audits: { page: 1, limit: 25, search: '', filter: '', totalPages: 1 },
             currentTab: 'packages',
             searchTimeout: null,
             modalUser: null,
-            modalBadges: []
+            modalBadges: [],
+            resetPwUser: null,
+            deprecatePkg: null,
+            orgMembersTarget: null
         };
+
+        function closeModal(id) {
+            const el = document.getElementById(id);
+            if (el) el.classList.add('hidden');
+        }
+
+        function openConfirmModal({ title, description, confirmLabel = 'Confirm', danger = true }) {
+            return new Promise((resolve) => {
+                const backdrop = document.getElementById('confirm-modal');
+                const titleEl = document.getElementById('confirm-modal-title');
+                const descEl = document.getElementById('confirm-modal-desc');
+                const okBtn = document.getElementById('confirm-modal-ok');
+                const cancelBtn = document.getElementById('confirm-modal-cancel');
+                const xBtn = document.getElementById('confirm-modal-x');
+
+                titleEl.textContent = title;
+                descEl.textContent = description;
+                okBtn.textContent = confirmLabel;
+                okBtn.className = `btn ${danger ? 'btn-danger' : 'btn-primary'}`;
+
+                const finish = (val) => {
+                    backdrop.classList.add('hidden');
+                    okBtn.removeEventListener('click', onOk);
+                    cancelBtn.removeEventListener('click', onCancel);
+                    xBtn.removeEventListener('click', onCancel);
+                    backdrop.removeEventListener('click', onBg);
+                    document.removeEventListener('keydown', onKey);
+                    resolve(val);
+                };
+                const onOk = () => finish(true);
+                const onCancel = () => finish(false);
+                const onBg = (e) => { if (e.target === backdrop) finish(false); };
+                const onKey = (e) => { if (e.key === 'Escape') finish(false); };
+
+                okBtn.addEventListener('click', onOk);
+                cancelBtn.addEventListener('click', onCancel);
+                xBtn.addEventListener('click', onCancel);
+                backdrop.addEventListener('click', onBg);
+                document.addEventListener('keydown', onKey);
+
+                backdrop.classList.remove('hidden');
+                okBtn.focus();
+            });
+        }
+
+        function setFilter(type, value, btn) {
+            state[type].filter = value;
+            state[type].page = 1;
+            document.querySelectorAll(`.filter-pill[data-filter-type="${type}"]`).forEach(p => {
+                p.classList.toggle('active', p === btn);
+            });
+            refreshCurrentTab();
+        }
 
         // Populate nav
         const currentUsername = localStorage.getItem('pkgd_username');
@@ -466,13 +666,15 @@
             window.location.replace('/login');
         }
 
-        // Escape key dismissal for badge modal
+        // Escape key dismissal for open modals
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape') {
-                const modal = document.getElementById('badge-modal');
-                if (modal && !modal.classList.contains('hidden')) {
-                    closeBadgeModal();
-                }
+                ['badge-modal', 'reset-pw-modal', 'deprecate-modal', 'create-org-modal', 'org-members-modal'].forEach((id) => {
+                    const modal = document.getElementById(id);
+                    if (modal && !modal.classList.contains('hidden')) {
+                        closeModal(id);
+                    }
+                });
             }
         });
 
@@ -538,19 +740,22 @@
 
         async function loadPackages() {
             const token = localStorage.getItem('pkgd_token');
-            const { page, limit, search } = state.packages;
+            const { page, limit, search, filter } = state.packages;
             
             showLoading(true);
             try {
-                const res = await fetch(`/api/admin/dashboard?page=${page}&limit=${limit}&q=${encodeURIComponent(search)}`, {
+                const filterQ = filter ? `&filter=${encodeURIComponent(filter)}` : '';
+                const res = await fetch(`/api/admin/dashboard?page=${page}&limit=${limit}&q=${encodeURIComponent(search)}${filterQ}`, {
                     headers: { 'Authorization': `Bearer ${token}` }
                 });
 
                 if (res.ok) {
                     const data = await res.json();
                     state.packages.totalPages = data.total_pages;
-                    document.getElementById('stat-packages').textContent = data.total;
-                    document.getElementById('tab-count-packages').textContent = data.total;
+                    if (!filter && !search) {
+                        document.getElementById('stat-packages').textContent = data.total;
+                        document.getElementById('tab-count-packages').textContent = data.total;
+                    }
                     renderPackages(data.items);
                     updatePagination('packages', data);
                     showLoading(false);
@@ -622,12 +827,21 @@
                 actionBtns.className = 'action-btns';
 
                 const verifyBtn = document.createElement('button');
+                verifyBtn.type = 'button';
                 verifyBtn.className = `btn ${pkg.is_verified ? 'btn-active' : ''}`;
                 verifyBtn.innerHTML = `<span class="material-symbols-rounded ${pkg.is_verified ? 'filled' : ''}" style="font-size: 16px;">${pkg.is_verified ? 'verified' : 'new_releases'}</span> ${pkg.is_verified ? 'Unverify' : 'Verify'}`;
                 verifyBtn.onclick = () => toggleVerify(pkg.name, pkg.is_verified);
                 actionBtns.appendChild(verifyBtn);
 
+                const depBtn = document.createElement('button');
+                depBtn.type = 'button';
+                depBtn.className = 'btn';
+                depBtn.innerHTML = '<span class="material-symbols-rounded" style="font-size: 16px;">announcement</span> Deprecate';
+                depBtn.onclick = () => openDeprecateModal(pkg.name);
+                actionBtns.appendChild(depBtn);
+
                 const deleteBtn = document.createElement('button');
+                deleteBtn.type = 'button';
                 deleteBtn.className = 'btn btn-danger';
                 deleteBtn.innerHTML = '<span class="material-symbols-rounded" style="font-size: 16px;">delete</span> Delete';
                 deleteBtn.onclick = () => adminDeletePackage(pkg.name);
@@ -663,19 +877,22 @@
 
         async function loadUsers() {
             const token = localStorage.getItem('pkgd_token');
-            const { page, limit, search } = state.users;
+            const { page, limit, search, filter } = state.users;
 
             showLoading(true);
             try {
-                const res = await fetch(`/api/admin/users?page=${page}&limit=${limit}&q=${encodeURIComponent(search)}`, {
+                const filterQ = filter ? `&filter=${encodeURIComponent(filter)}` : '';
+                const res = await fetch(`/api/admin/users?page=${page}&limit=${limit}&q=${encodeURIComponent(search)}${filterQ}`, {
                     headers: { 'Authorization': `Bearer ${token}` }
                 });
 
                 if (res.ok) {
                     const data = await res.json();
                     state.users.totalPages = data.total_pages;
-                    document.getElementById('stat-users').textContent = data.total;
-                    document.getElementById('tab-count-users').textContent = data.total;
+                    if (!filter && !search) {
+                        document.getElementById('stat-users').textContent = data.total;
+                        document.getElementById('tab-count-users').textContent = data.total;
+                    }
                     renderUsers(data.items);
                     updatePagination('users', data);
                     showLoading(false);
@@ -781,17 +998,54 @@
                 const actionBtns = document.createElement('div');
                 actionBtns.className = 'action-btns';
 
+                const isSelf = currentUsername && user.username.toLowerCase() === currentUsername.toLowerCase();
+
                 const verifyBtn = document.createElement('button');
+                verifyBtn.type = 'button';
                 verifyBtn.className = `btn ${user.is_verified ? 'btn-active' : ''}`;
                 verifyBtn.innerHTML = `<span class="material-symbols-rounded ${user.is_verified ? 'filled' : ''}" style="font-size: 16px;">${user.is_verified ? 'verified' : 'new_releases'}</span> ${user.is_verified ? 'Unverify' : 'Verify'}`;
                 verifyBtn.onclick = () => toggleUserVerify(user.username, user.is_verified);
                 actionBtns.appendChild(verifyBtn);
 
                 const suspendBtn = document.createElement('button');
+                suspendBtn.type = 'button';
                 suspendBtn.className = `btn ${user.is_suspended ? 'btn-success' : 'btn-danger'}`;
                 suspendBtn.innerHTML = `<span class="material-symbols-rounded" style="font-size: 16px;">${user.is_suspended ? 'how_to_reg' : 'person_off'}</span> ${user.is_suspended ? 'Unsuspend' : 'Suspend'}`;
-                suspendBtn.onclick = () => toggleSuspension(user.username, user.is_suspended);
+                if (isSelf) {
+                    suspendBtn.disabled = true;
+                    suspendBtn.title = 'You cannot suspend your own account';
+                } else {
+                    suspendBtn.onclick = () => toggleSuspension(user.username, user.is_suspended);
+                }
                 actionBtns.appendChild(suspendBtn);
+
+                const resetPwBtn = document.createElement('button');
+                resetPwBtn.type = 'button';
+                resetPwBtn.className = 'btn';
+                resetPwBtn.title = 'Reset user password';
+                resetPwBtn.innerHTML = '<span class="material-symbols-rounded" style="font-size: 16px;">lock_reset</span> Password';
+                resetPwBtn.onclick = () => openResetPasswordModal(user.username);
+                actionBtns.appendChild(resetPwBtn);
+
+                const revokeBtn = document.createElement('button');
+                revokeBtn.type = 'button';
+                revokeBtn.className = 'btn';
+                revokeBtn.title = 'Force logout & revoke all PATs';
+                revokeBtn.innerHTML = '<span class="material-symbols-rounded" style="font-size: 16px;">logout</span> Revoke';
+                revokeBtn.onclick = () => adminRevokeSessions(user.username);
+                actionBtns.appendChild(revokeBtn);
+
+                const deleteUserBtn = document.createElement('button');
+                deleteUserBtn.type = 'button';
+                deleteUserBtn.className = 'btn btn-danger';
+                deleteUserBtn.innerHTML = '<span class="material-symbols-rounded" style="font-size: 16px;">delete</span> Delete';
+                if (isSelf) {
+                    deleteUserBtn.disabled = true;
+                    deleteUserBtn.title = 'You cannot delete your own account';
+                } else {
+                    deleteUserBtn.onclick = () => adminDeleteUser(user.username);
+                }
+                actionBtns.appendChild(deleteUserBtn);
 
                 tdActions.appendChild(actionBtns);
                 tr.appendChild(tdActions);
@@ -962,13 +1216,17 @@
         }
 
         async function adminDeletePackage(name) {
-            if (!confirm(`Are you sure you want to delete package '${name}'? This action cannot be undone.`)) {
-                return;
-            }
+            const ok = await openConfirmModal({
+                title: `Delete package '${name}'?`,
+                description: 'This permanently deletes the package, all versions, release channels, yanks, and webhooks. This action cannot be undone.',
+                confirmLabel: 'Delete Package',
+                danger: true
+            });
+            if (!ok) return;
 
             const token = localStorage.getItem('pkgd_token');
             try {
-                const res = await fetch(`/api/admin/packages/${name}`, {
+                const res = await fetch(`/api/admin/packages/${name.split('/').map(encodeURIComponent).join('/')}`, {
                     method: 'DELETE',
                     headers: { 'Authorization': `Bearer ${token}` }
                 });
@@ -983,6 +1241,107 @@
             } catch (err) {
                 console.error(err);
                 showToast('An error occurred.', 'error');
+            }
+        }
+
+        function openDeprecateModal(pkgName) {
+            state.deprecatePkg = pkgName;
+            document.getElementById('deprecate-pkg-name').textContent = pkgName;
+            document.getElementById('deprecate-msg-input').value = '';
+            document.getElementById('deprecate-modal').classList.remove('hidden');
+            document.getElementById('deprecate-msg-input').focus();
+        }
+
+        async function submitAdminDeprecate(isDeprecated) {
+            const name = state.deprecatePkg;
+            if (!name) return;
+            const message = document.getElementById('deprecate-msg-input').value.trim();
+            const token = localStorage.getItem('pkgd_token');
+            const res = await fetch('/api/admin/deprecate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                body: JSON.stringify({ name, is_deprecated: isDeprecated, message })
+            });
+            if (res.ok) {
+                showToast(isDeprecated ? `Marked '${name}' as deprecated.` : `Removed deprecation from '${name}'.`, 'success');
+                closeModal('deprecate-modal');
+                loadPackages();
+            } else {
+                showToast('Failed to update deprecation status.', 'error');
+            }
+        }
+
+        async function adminDeleteUser(username) {
+            const ok = await openConfirmModal({
+                title: `Delete user '${username}'?`,
+                description: `This permanently deletes '@${username}', all of their personal packages, sessions, PATs, and public keys. This cannot be undone.`,
+                confirmLabel: 'Delete User',
+                danger: true
+            });
+            if (!ok) return;
+
+            const token = localStorage.getItem('pkgd_token');
+            const res = await fetch(`/api/admin/users/${encodeURIComponent(username)}`, {
+                method: 'DELETE',
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (res.ok) {
+                showToast(`User '${username}' deleted.`, 'success');
+                loadUsers();
+            } else {
+                const text = await res.text();
+                showToast(text || 'Failed to delete user (admin required).', 'error');
+            }
+        }
+
+        async function adminRevokeSessions(username) {
+            const ok = await openConfirmModal({
+                title: `Revoke all sessions for '${username}'?`,
+                description: 'This signs the user out everywhere and revokes all of their Personal Access Tokens.',
+                confirmLabel: 'Revoke All',
+                danger: true
+            });
+            if (!ok) return;
+
+            const token = localStorage.getItem('pkgd_token');
+            const res = await fetch(`/api/admin/users/${encodeURIComponent(username)}/revoke-sessions`, {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (res.ok) {
+                const data = await res.json();
+                showToast(`Revoked ${data.revoked_sessions} sessions and ${data.revoked_pats} PATs for '${username}'.`, 'success');
+            } else {
+                showToast('Failed to revoke sessions (admin required).', 'error');
+            }
+        }
+
+        function openResetPasswordModal(username) {
+            state.resetPwUser = username;
+            document.getElementById('reset-pw-username').textContent = username;
+            document.getElementById('reset-pw-input').value = '';
+            document.getElementById('reset-pw-modal').classList.remove('hidden');
+            document.getElementById('reset-pw-input').focus();
+        }
+
+        async function submitResetPassword() {
+            const username = state.resetPwUser;
+            const new_password = document.getElementById('reset-pw-input').value;
+            if (!username || new_password.length < 8) {
+                showToast('Password must be at least 8 characters.', 'error');
+                return;
+            }
+            const token = localStorage.getItem('pkgd_token');
+            const res = await fetch(`/api/admin/users/${encodeURIComponent(username)}/reset-password`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                body: JSON.stringify({ new_password })
+            });
+            if (res.ok) {
+                showToast(`Password reset for '${username}' and sessions revoked.`, 'success');
+                closeModal('reset-pw-modal');
+            } else {
+                showToast('Failed to reset password (admin required).', 'error');
             }
         }
 
@@ -1066,13 +1425,22 @@
                 const tdActions = document.createElement('td');
                 const wrap = document.createElement('div');
                 wrap.className = 'action-btns';
+                const mBtn = document.createElement('button');
+                mBtn.type = 'button';
+                mBtn.className = 'btn';
+                mBtn.innerHTML = '<span class="material-symbols-rounded" style="font-size:16px;">group</span> Members';
+                mBtn.onclick = () => openOrgMembersModal(org.name);
+                wrap.appendChild(mBtn);
+
                 const vBtn = document.createElement('button');
+                vBtn.type = 'button';
                 vBtn.className = `btn ${org.is_verified ? 'btn-active' : ''}`;
                 vBtn.innerHTML = `<span class="material-symbols-rounded ${org.is_verified ? 'filled' : ''}" style="font-size:16px;">${org.is_verified ? 'verified' : 'new_releases'}</span> ${org.is_verified ? 'Unverify' : 'Verify'}`;
                 vBtn.onclick = () => toggleOrgVerify(org.name, org.is_verified);
                 wrap.appendChild(vBtn);
 
                 const dBtn = document.createElement('button');
+                dBtn.type = 'button';
                 dBtn.className = 'btn btn-danger';
                 dBtn.innerHTML = '<span class="material-symbols-rounded" style="font-size:16px;">delete</span> Delete';
                 dBtn.onclick = () => adminDeleteOrg(org.name);
@@ -1097,7 +1465,13 @@
         }
 
         async function adminDeleteOrg(name) {
-            if (!confirm(`Delete organization '@${name}'? This cannot be undone.`)) return;
+            const ok = await openConfirmModal({
+                title: `Delete organization '@${name}'?`,
+                description: 'This permanently deletes the organization, its packages, members, CI tokens, and webhooks. This cannot be undone.',
+                confirmLabel: 'Delete Organization',
+                danger: true
+            });
+            if (!ok) return;
             const token = localStorage.getItem('pkgd_token');
             const res = await fetch(`/api/admin/orgs/${encodeURIComponent(name)}`, {
                 method: 'DELETE',
@@ -1109,12 +1483,144 @@
             } else { showToast('Failed to delete organization (admin required).', 'error'); }
         }
 
+        function openCreateOrgModal() {
+            document.getElementById('dash-org-slug').value = '';
+            document.getElementById('dash-org-display').value = '';
+            document.getElementById('dash-org-bio').value = '';
+            document.getElementById('create-org-modal').classList.remove('hidden');
+            document.getElementById('dash-org-slug').focus();
+        }
+
+        async function submitCreateOrg() {
+            const name = document.getElementById('dash-org-slug').value.trim();
+            const display_name = document.getElementById('dash-org-display').value.trim() || null;
+            const bio = document.getElementById('dash-org-bio').value.trim() || null;
+            if (!name) { showToast('Organization slug is required.', 'error'); return; }
+            const token = localStorage.getItem('pkgd_token');
+            const res = await fetch('/api/v1/orgs', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                body: JSON.stringify({ name, display_name, bio })
+            });
+            if (res.ok) {
+                showToast(`Organization '@${name}' created.`, 'success');
+                closeModal('create-org-modal');
+                loadOrgsAdmin();
+            } else {
+                const text = await res.text();
+                showToast(text || 'Failed to create organization.', 'error');
+            }
+        }
+
+        async function openOrgMembersModal(orgName) {
+            state.orgMembersTarget = orgName;
+            document.getElementById('org-members-name').textContent = '@' + orgName;
+            document.getElementById('dash-org-add-user').value = '';
+            document.getElementById('org-members-modal').classList.remove('hidden');
+            await loadDashOrgMembers(orgName);
+        }
+
+        async function loadDashOrgMembers(orgName) {
+            const box = document.getElementById('dash-org-members-list');
+            box.textContent = 'Loading members...';
+            const res = await fetch(`/api/v1/orgs/${encodeURIComponent(orgName)}/members`);
+            if (!res.ok) { box.textContent = 'Failed to load members.'; return; }
+            const members = await res.json();
+            box.textContent = '';
+            if (members.length === 0) {
+                box.textContent = 'No members found.';
+                return;
+            }
+            for (const m of members) {
+                const row = document.createElement('div');
+                row.className = 'member-row';
+
+                const uLink = document.createElement('a');
+                uLink.href = `/users/${encodeURIComponent(m.username)}`;
+                uLink.className = 'entity-link';
+                uLink.textContent = m.username;
+
+                const controls = document.createElement('div');
+                controls.style.display = 'flex';
+                controls.style.gap = '8px';
+                controls.style.alignItems = 'center';
+
+                const roleSel = document.createElement('select');
+                roleSel.setAttribute('aria-label', `Role for ${m.username}`);
+                for (const r of ['member', 'maintainer', 'admin', 'owner']) {
+                    const opt = document.createElement('option');
+                    opt.value = r;
+                    opt.textContent = r;
+                    if (m.role === r) opt.selected = true;
+                    roleSel.appendChild(opt);
+                }
+                roleSel.addEventListener('change', async () => {
+                    const token = localStorage.getItem('pkgd_token');
+                    const rRes = await fetch(`/api/v1/orgs/${encodeURIComponent(orgName)}/members/${encodeURIComponent(m.username)}`, {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                        body: JSON.stringify({ role: roleSel.value })
+                    });
+                    if (rRes.ok) showToast(`Updated ${m.username} role to ${roleSel.value}.`, 'success');
+                    else showToast('Failed to update role.', 'error');
+                });
+
+                const remBtn = document.createElement('button');
+                remBtn.type = 'button';
+                remBtn.className = 'btn btn-danger';
+                remBtn.textContent = 'Remove';
+                remBtn.addEventListener('click', async () => {
+                    const token = localStorage.getItem('pkgd_token');
+                    const dRes = await fetch(`/api/v1/orgs/${encodeURIComponent(orgName)}/members/${encodeURIComponent(m.username)}`, {
+                        method: 'DELETE',
+                        headers: { 'Authorization': `Bearer ${token}` }
+                    });
+                    if (dRes.ok) {
+                        showToast(`Removed ${m.username} from @${orgName}.`, 'success');
+                        loadDashOrgMembers(orgName);
+                        loadOrgsAdmin();
+                    } else {
+                        showToast('Failed to remove member.', 'error');
+                    }
+                });
+
+                controls.appendChild(roleSel);
+                controls.appendChild(remBtn);
+                row.appendChild(uLink);
+                row.appendChild(controls);
+                box.appendChild(row);
+            }
+        }
+
+        async function submitDashAddOrgMember() {
+            const orgName = state.orgMembersTarget;
+            const username = document.getElementById('dash-org-add-user').value.trim();
+            const role = document.getElementById('dash-org-add-role').value;
+            if (!orgName || !username) return;
+            const token = localStorage.getItem('pkgd_token');
+            const res = await fetch(`/api/v1/orgs/${encodeURIComponent(orgName)}/members`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+                body: JSON.stringify({ username, role })
+            });
+            if (res.ok) {
+                document.getElementById('dash-org-add-user').value = '';
+                showToast(`Added ${username} as ${role}.`, 'success');
+                loadDashOrgMembers(orgName);
+                loadOrgsAdmin();
+            } else {
+                const text = await res.text();
+                showToast(text || 'Failed to add member.', 'error');
+            }
+        }
+
         async function loadAuditLogs() {
             const token = localStorage.getItem('pkgd_token');
-            const { page, limit, search } = state.audits;
+            const { page, limit, search, filter } = state.audits;
             showLoading(true);
             try {
-                const res = await fetch(`/api/admin/audit-logs?page=${page}&limit=${limit}&q=${encodeURIComponent(search)}`, {
+                const filterQ = filter ? `&filter=${encodeURIComponent(filter)}` : '';
+                const res = await fetch(`/api/admin/audit-logs?page=${page}&limit=${limit}&q=${encodeURIComponent(search)}${filterQ}`, {
                     headers: { 'Authorization': `Bearer ${token}` }
                 });
                 if (res.ok) {
@@ -1142,6 +1648,7 @@
                 tdTime.style.color = 'var(--atticl-text-muted)';
                 tdTime.style.fontFamily = 'monospace';
                 tdTime.style.fontSize = '0.8rem';
+                tdTime.style.whiteSpace = 'nowrap';
                 tdTime.textContent = timeStr;
 
                 const tdActor = document.createElement('td');
