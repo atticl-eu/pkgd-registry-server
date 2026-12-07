@@ -53,6 +53,7 @@ You can configure the service by creating a `.env` file or setting environment v
 |---|---|---|
 | `PORT` | `9999` | Host port mapped to the registry |
 | `DATABASE_URL` | `postgres://postgres:postgres@db:5432/pkgd_registry` | Database connection string |
+| `BASE_URL` | `https://pkgd.cc` | Public base URL used for canonical links, OpenGraph tags, and `sitemap.xml` |
 | `RUST_LOG` | `info,pkgd_registry_server=debug,tower_http=info` | Logging verbosity |
 
 ### Reverse Proxy (Optional)

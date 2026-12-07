@@ -28,8 +28,8 @@ fn resolve_base_url(headers: &HeaderMap) -> String {
         .map(|s| s.split(',').next().unwrap_or("").trim())
         .filter(|s| !s.is_empty());
 
-    if let Some(host) = host {
-        if host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == ':') {
+    if let Some(host) = host
+        && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == ':') {
             let proto = headers
                 .get("x-forwarded-proto")
                 .and_then(|v| v.to_str().ok())
@@ -44,7 +44,6 @@ fn resolve_base_url(headers: &HeaderMap) -> String {
                 });
             return format!("{}://{}", proto, host);
         }
-    }
 
     "https://pkgd.cc".to_string()
 }
@@ -108,27 +107,42 @@ pub async fn home_handler(
     match recent_result {
         Ok(recent_packages) => {
             let index = state.package_index.read().await;
+
+            // Batch-load author verification & badges in a single query instead of 2N queries
+            let author_names: Vec<String> = recent_packages
+                .iter()
+                .filter_map(|(name, _, _, _)| {
+                    index.get(name).and_then(|pkg| pkg.author.clone())
+                })
+                .collect::<std::collections::HashSet<_>>()
+                .into_iter()
+                .collect();
+
+            let mut author_meta: std::collections::HashMap<String, (bool, Vec<String>)> =
+                std::collections::HashMap::new();
+            if !author_names.is_empty() {
+                let rows: Vec<(String, bool, String)> = sqlx::query_as(
+                    "SELECT username, is_verified, badges FROM users WHERE username = ANY($1)"
+                )
+                .bind(&author_names)
+                .fetch_all(&state.db)
+                .await
+                .unwrap_or_default();
+
+                for (uname, verified, badges_raw) in rows {
+                    let parsed = crate::utils::parse_json_strings(&badges_raw);
+                    author_meta.insert(uname, (verified, crate::utils::get_priority_badges(&parsed, 3)));
+                }
+            }
+
             for (name, downloads, is_verified, safety_status) in recent_packages {
                 if let Some(pkg) = index.get(&name) {
-                    
-                    let is_author_verified: bool = sqlx::query_scalar("SELECT is_verified FROM users WHERE username = $1")
-                        .bind(&pkg.author)
-                        .fetch_optional(&state.db)
-                        .await
-                        .ok()
-                        .flatten()
-                        .unwrap_or(false);
-
-                    let author_badges_raw: Option<String> = sqlx::query_scalar("SELECT badges FROM users WHERE username = $1")
-                        .bind(&pkg.author)
-                        .fetch_optional(&state.db)
-                        .await
-                        .ok()
-                        .flatten();
-                    let author_badges = author_badges_raw
-                        .map(|s| crate::utils::parse_json_strings(&s))
-                        .unwrap_or_default();
-                    let top_badges = crate::utils::get_priority_badges(&author_badges, 3);
+                    let (is_author_verified, top_badges) = pkg
+                        .author
+                        .as_deref()
+                        .and_then(|a| author_meta.get(a))
+                        .cloned()
+                        .unwrap_or_else(|| (false, Vec::new()));
 
                     let (namespace, package_name) = split_package_name(&pkg.name);
                     packages.push(PackageDisplay {
@@ -186,6 +200,7 @@ pub async fn home_handler(
 
     let mut context = Context::new();
     context.insert("packages", &packages);
+    context.insert("base_url", &base_url);
     context.insert("canonical_url", &canonical_url);
     context.insert("json_ld", &json_ld);
     let html_content = state.tera.render("index.html", &context)?;
@@ -373,9 +388,10 @@ pub async fn user_profile_web_handler(
     let mut total_downloads: i64 = 0;
     
     let db_packages: Vec<(String, String, i64, bool, String)> = sqlx::query_as(
-        "SELECT p.name, p.package_name, p.downloads, p.is_verified, p.safety_status 
+        "SELECT p.name, p.package_name, p.downloads, p.is_verified, p.safety_status
          FROM packages p
-         JOIN package_owners po ON p.name = po.package_name OR (p.package_name = po.package_name AND p.namespace = po.namespace)
+         JOIN package_owners po
+           ON p.package_name = po.package_name AND p.namespace = po.namespace
          WHERE po.user_id = $1
          ORDER BY p.downloads DESC"
     )
@@ -685,13 +701,19 @@ pub async fn package_web_handler(
     .await
     .unwrap_or_default();
 
-    let yanked_versions: Vec<String> = sqlx::query_scalar(
-        "SELECT version FROM package_yanks WHERE package_name = $1"
+    let yank_rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT version, COALESCE(reason, '') FROM package_yanks WHERE package_name = $1"
     )
     .bind(name)
     .fetch_all(&state.db)
     .await
     .unwrap_or_default();
+    let yanked_versions: Vec<String> = yank_rows.iter().map(|(v, _)| v.clone()).collect();
+    let yank_reason: String = yank_rows
+        .iter()
+        .find(|(v, _)| v == &manifest.version)
+        .map(|(_, r)| r.clone())
+        .unwrap_or_default();
     let is_yanked = yanked_versions.contains(&manifest.version);
     let readme = crate::utils::find_package_readme(&manifest.name, &manifest.version);
 
@@ -723,15 +745,14 @@ pub async fn package_web_handler(
             "userInteractionCount": db_pkg.0
         }
     });
-    if let Some(ref author_name) = manifest.author {
-        if !author_name.trim().is_empty() {
+    if let Some(ref author_name) = manifest.author
+        && !author_name.trim().is_empty() {
             pkg_ld["author"] = serde_json::json!({
                 "@type": "Person",
                 "name": author_name,
                 "url": format!("{}/users/{}", base_url, author_name)
             });
         }
-    }
     let json_ld = serialize_json_ld(&pkg_ld);
 
     let mut context = Context::new();
@@ -748,6 +769,7 @@ pub async fn package_web_handler(
     context.insert("channels", &channels);
     context.insert("yanked_versions", &yanked_versions);
     context.insert("is_yanked", &is_yanked);
+    context.insert("yank_reason", &yank_reason);
     context.insert("readme", &readme);
     context.insert("canonical_url", &canonical_url);
     context.insert("meta_description", &meta_description);

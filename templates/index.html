@@ -32,8 +32,18 @@
             --atticl-black: #000000;
             --atticl-white: #FFFFFF;
             --atticl-gray: #121212;
+            --atticl-surface: #18181B;
             --atticl-border: #333333;
             --atticl-text-muted: #A0A0A0;
+            --danger-text: #FCA5A5;
+            --success-text: #6EE7B7;
+            --warning-text: #FCD34D;
+            --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        }
+        * { box-sizing: border-box; }
+        a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible {
+            outline: 2px solid var(--atticl-purple);
+            outline-offset: 2px;
         }
 
         .material-symbols-rounded {
@@ -67,9 +77,9 @@
 
         nav { display: flex; justify-content: space-between; align-items: center; padding: 10px 0 30px 0; margin-bottom: 20px; }
         .logo { font-size: 1.3rem; font-weight: 600; color: var(--atticl-purple); text-decoration: none; display: flex; align-items: center; gap: 8px; }
-        .nav-links { display: flex; gap: 20px; align-items: center; }
-        .nav-links a { color: var(--atticl-white); text-decoration: none; font-weight: 600; transition: color 0.2s; cursor: pointer; font-size: 0.95rem; display: inline-flex; align-items: center; gap: 6px; }
-        .nav-links a:hover { color: var(--atticl-purple); }
+        .nav-links { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+        .nav-links a, .nav-links .nav-btn { color: var(--atticl-white); text-decoration: none; font-weight: 600; transition: color 0.2s; cursor: pointer; font-size: 0.95rem; display: inline-flex; align-items: center; gap: 6px; background: none; border: none; padding: 0; font-family: inherit; }
+        .nav-links a:hover, .nav-links .nav-btn:hover { color: var(--atticl-purple); }
         .nav-links .primary-btn { background-color: var(--atticl-purple); padding: 8px 16px; border-radius: 5px; }
         .nav-links .primary-btn:hover { color: var(--atticl-white); opacity: 0.9; }
 
@@ -80,12 +90,12 @@
         .search-box { display: flex; gap: 10px; width: 100%; margin-bottom: 40px;}
         .search-input-wrap { position: relative; flex: 1; display: flex; align-items: center; }
         .search-input-icon { position: absolute; left: 14px; color: var(--atticl-text-muted); font-size: 20px; pointer-events: none; }
-        input { flex: 1; width: 100%; padding: 12px 16px 12px 42px; background-color: var(--atticl-gray); border: 1px solid var(--atticl-border); color: var(--atticl-white); border-radius: 5px; font-size: 1rem; font-family: 'Poppins', sans-serif; outline: none; transition: border-color 0.2s ease, box-shadow 0.2s ease; }
-        input::placeholder { color: #666666; }
-        input:focus { border-color: var(--atticl-purple); box-shadow: 0 0 0 1px var(--atticl-purple); }
+        input { flex: 1; width: 100%; padding: 12px 16px 12px 42px; background-color: var(--atticl-gray); border: 1px solid var(--atticl-border); color: var(--atticl-white); border-radius: 5px; font-size: 1rem; font-family: 'Poppins', sans-serif; transition: border-color 0.2s ease, box-shadow 0.2s ease; }
+        input::placeholder { color: #949494; }
+        input:focus { border-color: var(--atticl-purple); }
         
-        button { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 24px; background-color: var(--atticl-purple); color: var(--atticl-white); border: none; border-radius: 5px; font-size: 1rem; cursor: pointer; font-weight: 600; font-family: 'Poppins', sans-serif; transition: opacity 0.2s ease; }
-        button:hover { opacity: 0.85; }
+        .search-box button { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 24px; background-color: var(--atticl-purple); color: var(--atticl-white); border: none; border-radius: 5px; font-size: 1rem; cursor: pointer; font-weight: 600; font-family: 'Poppins', sans-serif; transition: opacity 0.2s ease; }
+        .search-box button:hover { opacity: 0.85; }
         
         .search-container { position: relative; width: 100%; }
         #search-results { position: absolute; top: 100%; left: 0; right: 0; background: var(--atticl-gray); border: 1px solid var(--atticl-border); border-radius: 5px; margin-top: -35px; display: none; max-height: 250px; overflow-y: auto; z-index: 10; }
@@ -99,18 +109,18 @@
 
         .result-item { display: block; padding: 12px 16px; text-decoration: none; border-bottom: 1px solid var(--atticl-border); }
         .result-item:last-child { border-bottom: none; }
-        .result-item:hover { background: var(--atticl-black); }
+        .result-item:hover, .result-item.active-option { background: var(--atticl-black); }
         .result-name { font-weight: 600; color: var(--atticl-purple); display: block; }
         .result-desc { font-size: 0.85rem; color: var(--atticl-text-muted); margin-top: 4px; }
 
-        .banner { background: linear-gradient(90deg, #1A1A1A, #0A0A0A); border: 1px solid var(--atticl-border); border-left: 4px solid var(--atticl-purple); padding: 20px; border-radius: 8px; margin-bottom: 30px; display: flex; align-items: center; gap: 20px; }
+        .banner { background: linear-gradient(90deg, #1A1A1A, #0A0A0A); border: 1px solid var(--atticl-border); border-left: 4px solid var(--atticl-purple); padding: 20px; border-radius: 8px; margin-bottom: 30px; display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
         .banner-icon { color: var(--atticl-purple); font-size: 2.5rem; }
-        .banner-content { flex: 1; }
+        .banner-content { flex: 1; min-width: 0; }
         .banner-title { font-weight: 600; margin-bottom: 5px; color: var(--atticl-white); }
         .banner-text { font-size: 0.9rem; color: var(--atticl-text-muted); }
-        .install-command { background-color: var(--atticl-black); padding: 10px 15px; border-radius: 5px; border: 1px solid var(--atticl-border); font-family: monospace; display: flex; justify-content: space-between; align-items: center; margin-top: 10px; font-size: 0.85rem; }
-        .copy-icon { cursor: pointer; color: var(--atticl-text-muted); transition: color 0.2s; font-size: 18px; }
-        .copy-icon:hover { color: var(--atticl-purple); }
+        .install-command { background-color: var(--atticl-black); padding: 10px 15px; border-radius: 5px; border: 1px solid var(--atticl-border); font-family: var(--font-mono); display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; font-size: 0.85rem; overflow-x: auto; }
+        .icon-btn { background: none; border: none; padding: 4px; cursor: pointer; color: var(--atticl-text-muted); transition: color 0.2s; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; flex-shrink: 0; }
+        .icon-btn:hover { color: var(--atticl-purple); }
 
         .pkg-icon-badge {
             width: 42px;
@@ -136,14 +146,14 @@
             letter-spacing: 0.02em;
             vertical-align: middle;
         }
-        .badge-official { background: #8b5cf6; color: #ffffff; }
-        .badge-verified { background: #3b82f6; color: #ffffff; }
-        .badge-partner { background: #10b981; color: #ffffff; }
+        .badge-official { background: #6d28d9; color: #ffffff; }
+        .badge-verified { background: #1d4ed8; color: #ffffff; }
+        .badge-partner { background: #10b981; color: #000000; }
         .badge-vendor { background: #f59e0b; color: #000000; }
-        .badge-audited { background: #14b8a6; color: #ffffff; }
+        .badge-audited { background: #14b8a6; color: #000000; }
         .badge-contributor { background: #06b6d4; color: #000000; }
-        .badge-supporter { background: #ec4899; color: #ffffff; }
-        .badge-beta_tester, .badge-beta-tester { background: #f97316; color: #ffffff; }
+        .badge-supporter { background: #f472b6; color: #000000; }
+        .badge-beta_tester, .badge-beta-tester { background: #fb923c; color: #000000; }
         .pkg-desc { color: var(--atticl-text-muted); font-size: 0.85rem; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 520px; }
         footer { text-align: center; margin-top: 50px; padding: 20px 0; border-top: 1px solid var(--atticl-border); color: var(--atticl-text-muted); font-size: 0.88rem; }
         footer a { color: var(--atticl-purple); text-decoration: none; margin: 0 10px; }
@@ -168,22 +178,24 @@
             <div class="banner-title">Install pkgd on Linux</div>
             <div class="banner-text">Run this command to install the CLI and start managing packages:</div>
             <div class="install-command">
-                <span id="install-cmd">curl -fsSL https://pkgd.cc/install.sh | bash</span>
-                <span class="material-symbols-rounded copy-icon" id="copy-install-btn" onclick="copyInstallCmd()" aria-hidden="true">content_copy</span>
+                <code id="install-cmd">curl -fsSL {{ base_url | default(value="https://pkgd.cc") }}/install.sh | bash</code>
+                <button type="button" class="icon-btn" id="copy-install-btn" onclick="copyInstallCmd()" aria-label="Copy install command" title="Copy install command">
+                    <span class="material-symbols-rounded" id="copy-install-icon" style="font-size: 18px;" aria-hidden="true">content_copy</span>
+                </button>
             </div>
         </div>
     </div>
     <div class="search-container">
-        <form onsubmit="event.preventDefault(); window.location.href='/packages/' + document.getElementById('pkg').value;" role="search">
+        <form id="search-form" role="search">
             <div class="search-box">
                 <div class="search-input-wrap">
                     <span class="material-symbols-rounded search-input-icon" aria-hidden="true">search</span>
-                    <input type="text" id="pkg" aria-label="Search packages" placeholder="Search packages (e.g., dummy)..." required autocomplete="off">
+                    <input type="text" id="pkg" role="combobox" aria-label="Search packages" aria-autocomplete="list" aria-expanded="false" aria-controls="search-results" placeholder="Search packages (e.g., dummy)..." required autocomplete="off">
                 </div>
                 <button type="submit"><span class="material-symbols-rounded" style="font-size: 20px;" aria-hidden="true">arrow_forward</span> Go</button>
             </div>
         </form>
-        <div id="search-results"></div>
+        <div id="search-results" role="listbox" aria-label="Search results"></div>
     </div>
 
     <h2 style="margin-top: 40px; margin-bottom: 15px; border-bottom: 1px solid var(--atticl-border); padding-bottom: 10px; display: flex; align-items: center; gap: 8px; font-size: 1.17rem;">
@@ -206,11 +218,11 @@
                             {% endif %}
                             
                             {% if pkg.safety_status == "safe" %}
-                                <span class="material-symbols-rounded filled" style="color: #00ff00; font-size: 18px; vertical-align: middle;" title="Safe (Malware scan passed)" aria-hidden="true">check_circle</span>
+                                <span class="material-symbols-rounded filled" style="color: var(--success-text); font-size: 18px; vertical-align: middle;" title="Safe (Malware scan passed)" aria-hidden="true">check_circle</span>
                             {% elif pkg.safety_status == "unsure" %}
-                                <span class="material-symbols-rounded" style="color: #ffaa00; font-size: 18px; vertical-align: middle;" title="Unsure (Manual review needed)" aria-hidden="true">warning</span>
+                                <span class="material-symbols-rounded" style="color: var(--warning-text); font-size: 18px; vertical-align: middle;" title="Unsure (Manual review needed)" aria-hidden="true">warning</span>
                             {% elif pkg.safety_status == "malware" %}
-                                <span class="material-symbols-rounded" style="color: #ff0000; font-size: 18px; vertical-align: middle;" title="Blocked (Malware detected)" aria-hidden="true">block</span>
+                                <span class="material-symbols-rounded" style="color: var(--danger-text); font-size: 18px; vertical-align: middle;" title="Blocked (Malware detected)" aria-hidden="true">block</span>
                             {% endif %}
 
                             <span style="color: var(--atticl-text-muted); font-size: 0.9rem; font-weight: 400;">v{{ pkg.version }}</span>
@@ -253,16 +265,40 @@
         const token = localStorage.getItem('pkgd_token');
         const authNav = document.getElementById('auth-nav');
 
+        function createNavLink(href, iconName, text, color) {
+            const a = document.createElement('a');
+            a.href = href;
+            if (color) a.style.color = color;
+            const ic = document.createElement('span');
+            ic.className = 'material-symbols-rounded';
+            ic.style.fontSize = '18px';
+            ic.setAttribute('aria-hidden', 'true');
+            ic.textContent = iconName;
+            a.appendChild(ic);
+            a.appendChild(document.createTextNode(' ' + text));
+            return a;
+        }
+
         function renderAuthNav(isStaff) {
-            const staffLink = isStaff
-                ? `<a href="/dashboard" style="color: var(--atticl-purple);"><span class="material-symbols-rounded" style="font-size: 18px;">dashboard</span> Staff Dashboard</a>`
-                : '';
-            authNav.innerHTML = `
-                <a href="/docs/"><span class="material-symbols-rounded" style="font-size: 18px;">menu_book</span> Docs</a>
-                ${staffLink}
-                <a href="/users/${encodeURIComponent(username)}"><span class="material-symbols-rounded" style="font-size: 18px;">account_circle</span> My Profile</a>
-                <a onclick="logout()"><span class="material-symbols-rounded" style="font-size: 18px;">logout</span> Logout</a>
-            `;
+            authNav.innerHTML = '';
+            authNav.appendChild(createNavLink('/docs/', 'menu_book', 'Docs'));
+            if (isStaff) {
+                authNav.appendChild(createNavLink('/dashboard', 'dashboard', 'Staff Dashboard', 'var(--atticl-purple)'));
+            }
+            authNav.appendChild(createNavLink(`/users/${encodeURIComponent(username)}`, 'account_circle', 'My Profile'));
+
+            const logoutBtn = document.createElement('button');
+            logoutBtn.type = 'button';
+            logoutBtn.className = 'nav-btn';
+            const logoutIcon = document.createElement('span');
+            logoutIcon.className = 'material-symbols-rounded';
+            logoutIcon.style.fontSize = '18px';
+            logoutIcon.setAttribute('aria-hidden', 'true');
+            logoutIcon.textContent = 'logout';
+            logoutBtn.appendChild(logoutIcon);
+            logoutBtn.appendChild(document.createTextNode(' Logout'));
+            logoutBtn.addEventListener('click', logout);
+            authNav.appendChild(logoutBtn);
         }
 
         if (username) {
@@ -279,42 +315,99 @@
                     .catch(() => {});
             }
         } else {
-            authNav.innerHTML = `
-                <a href="/docs/"><span class="material-symbols-rounded" style="font-size: 18px;">menu_book</span> Docs</a>
-                <a href="/login">Login</a>
-                <a href="/register" class="primary-btn">Register</a>
-            `;
+            authNav.innerHTML = '';
+            authNav.appendChild(createNavLink('/docs/', 'menu_book', 'Docs'));
+            const loginLink = document.createElement('a');
+            loginLink.href = '/login';
+            loginLink.textContent = 'Login';
+            const regLink = document.createElement('a');
+            regLink.href = '/register';
+            regLink.className = 'primary-btn';
+            regLink.textContent = 'Register';
+            authNav.appendChild(loginLink);
+            authNav.appendChild(regLink);
         }
 
-        function logout() {
+        async function logout() {
+            const tok = localStorage.getItem('pkgd_token');
+            if (tok) {
+                try {
+                    await fetch('/api/logout', {
+                        method: 'POST',
+                        headers: { 'Authorization': `Bearer ${tok}` }
+                    });
+                } catch (_) {}
+            }
             localStorage.removeItem('pkgd_token');
             localStorage.removeItem('pkgd_username');
             localStorage.removeItem('pkgd_is_staff');
             window.location.reload();
         }
 
+        function encodePackagePath(pkgName) {
+            return pkgName.split('/').map(encodeURIComponent).join('/');
+        }
+
+        document.getElementById('search-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const val = document.getElementById('pkg').value.trim();
+            if (val) {
+                window.location.href = '/packages/' + encodePackagePath(val);
+            }
+        });
+
         let copyTimeout;
         function copyInstallCmd() {
-            const cmd = document.getElementById('install-cmd').innerText;
-            const btn = document.getElementById('copy-install-btn');
+            const cmd = document.getElementById('install-cmd').textContent;
+            const icon = document.getElementById('copy-install-icon');
             navigator.clipboard.writeText(cmd);
-            btn.textContent = 'check';
-            btn.style.color = '#10B981';
+            icon.textContent = 'check';
+            icon.style.color = 'var(--success-text)';
             clearTimeout(copyTimeout);
             copyTimeout = setTimeout(() => {
-                btn.textContent = 'content_copy';
-                btn.style.color = '';
+                icon.textContent = 'content_copy';
+                icon.style.color = '';
             }, 2000);
         }
 
         const input = document.getElementById('pkg');
         const resultsBox = document.getElementById('search-results');
+        let activeOptionIdx = -1;
+
+        function closeSearchResults() {
+            resultsBox.style.display = 'none';
+            input.setAttribute('aria-expanded', 'false');
+            activeOptionIdx = -1;
+        }
+
+        input.addEventListener('keydown', (e) => {
+            const items = resultsBox.querySelectorAll('a.result-item');
+            if (e.key === 'Escape') {
+                closeSearchResults();
+                return;
+            }
+            if (!items.length || resultsBox.style.display === 'none') return;
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                activeOptionIdx = (activeOptionIdx + 1) % items.length;
+                items.forEach((el, i) => el.classList.toggle('active-option', i === activeOptionIdx));
+                items[activeOptionIdx].scrollIntoView({ block: 'nearest' });
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                activeOptionIdx = (activeOptionIdx - 1 + items.length) % items.length;
+                items.forEach((el, i) => el.classList.toggle('active-option', i === activeOptionIdx));
+                items[activeOptionIdx].scrollIntoView({ block: 'nearest' });
+            } else if (e.key === 'Enter' && activeOptionIdx >= 0) {
+                e.preventDefault();
+                window.location.href = items[activeOptionIdx].href;
+            }
+        });
 
         input.addEventListener('input', async (e) => {
             const query = e.target.value.trim();
             
             if (query.length < 2) {
-                resultsBox.style.display = 'none';
+                closeSearchResults();
                 return;
             }
 
@@ -323,18 +416,20 @@
                 const packages = await res.json();
                 
                 resultsBox.innerHTML = '';
+                activeOptionIdx = -1;
                 if (packages.length > 0) {
                     for (const pkg of packages) {
                         const a = document.createElement('a');
-                        a.href = `/packages/${encodeURI(pkg.name)}`;
+                        a.href = `/packages/${encodePackagePath(pkg.name)}`;
                         a.className = 'result-item';
+                        a.setAttribute('role', 'option');
 
                         const nameSpan = document.createElement('span');
                         nameSpan.className = 'result-name';
                         nameSpan.textContent = pkg.name + ' ';
 
                         const versionSmall = document.createElement('small');
-                        versionSmall.style.color = '#666';
+                        versionSmall.style.color = '#A0A0A0';
                         versionSmall.textContent = `v${pkg.version}`;
                         nameSpan.appendChild(versionSmall);
 
@@ -347,6 +442,7 @@
                         resultsBox.appendChild(a);
                     }
                     resultsBox.style.display = 'block';
+                    input.setAttribute('aria-expanded', 'true');
                 } else {
                     const noResult = document.createElement('div');
                     noResult.className = 'result-item';
@@ -356,6 +452,7 @@
                     noResult.appendChild(descSpan);
                     resultsBox.appendChild(noResult);
                     resultsBox.style.display = 'block';
+                    input.setAttribute('aria-expanded', 'true');
                 }
             } catch (err) {
                 console.error("Search failed", err);
@@ -364,7 +461,7 @@
 
         document.addEventListener('click', (e) => {
             if (!e.target.closest('.search-container')) {
-                resultsBox.style.display = 'none';
+                closeSearchResults();
             }
         });
     </script>

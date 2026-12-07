@@ -7,9 +7,86 @@ use axum::{
 use std::sync::Arc;
 use crate::state::{AppState, AuthenticatedUser, OptionalAuthenticatedUser};
 use crate::models::{PackageManifest, SearchParams, AuthorKeysResponse, PublicKeyEntry, PackageChannel};
-use crate::error::AppError;
-use crate::utils::{get_latest_version, get_all_versions, split_package_name, is_valid_package_name, is_valid_filename};
+use crate::error::ApiError;
+use crate::utils::{
+    atomic_write_file, file_map_key, get_all_versions, is_valid_filename,
+    is_valid_package_name, should_replace_manifest, split_package_name,
+};
 use crate::scanner::scan_package;
+
+async fn check_package_safety(state: &AppState, name: &str) -> Result<(), ApiError> {
+    let safety: Option<String> = sqlx::query_scalar("SELECT safety_status FROM packages WHERE name = $1")
+        .bind(name)
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|e| ApiError::InternalError(e.to_string()))?;
+
+    if safety.as_deref() == Some("malware") {
+        return Err(ApiError::Forbidden(
+            "This package has been blocked due to malware detection.".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+async fn verify_version_access(
+    state: &AppState,
+    user: Option<&AuthenticatedUser>,
+    pkg_name: &str,
+    version: &str,
+) -> Result<(), ApiError> {
+    let channels: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT visibility, enrollment_mode, id FROM package_channels WHERE package_id = $1 AND target_version = $2"
+    )
+    .bind(pkg_name)
+    .bind(version)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    if channels.is_empty() {
+        return Ok(());
+    }
+
+    let has_public_open = channels
+        .iter()
+        .any(|(vis, enr, _)| vis == "public" && enr == "open");
+    if has_public_open {
+        return Ok(());
+    }
+
+    let u = user.ok_or_else(|| {
+        ApiError::Forbidden("Authentication required to access this release channel.".to_string())
+    })?;
+
+    let is_owner = crate::handlers::channels::is_package_owner(state, u, pkg_name)
+        .await
+        .unwrap_or(false);
+    if is_owner {
+        return Ok(());
+    }
+
+    let channel_ids: Vec<i64> = channels.iter().map(|(_, _, id)| *id).collect();
+    let is_approved: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+             SELECT 1 FROM channel_memberships
+             WHERE channel_id = ANY($1) AND user_id = $2 AND status = 'approved'
+         )"
+    )
+    .bind(&channel_ids)
+    .bind(u.id)
+    .fetch_one(&state.db)
+    .await
+    .unwrap_or(false);
+
+    if is_approved {
+        return Ok(());
+    }
+
+    Err(ApiError::Forbidden(
+        "Access to this release channel is restricted to approved testers.".to_string(),
+    ))
+}
 
 #[derive(serde::Deserialize, Default, Clone, Debug)]
 pub struct ChannelQueryParams {
@@ -23,7 +100,7 @@ pub async fn package_api_handler(
     OptionalAuthenticatedUser(user): OptionalAuthenticatedUser,
     Query(query): Query<ChannelQueryParams>,
     Path(path): Path<String>,
-) -> Result<Response, AppError> {
+) -> Result<Response, ApiError> {
     tracing::debug!("Package API request: method={}, path='{}'", method, path);
     // Dispatch based on path and method
     
@@ -41,12 +118,18 @@ pub async fn package_api_handler(
     // 2. Versions: "@cvrf/router/versions" or "router/versions"
     if path.ends_with("/versions") {
         let name = &path[..path.len() - 9]; // Remove "/versions"
-        return package_versions_list_api_handler(Path(name.to_string())).await.map(|j| j.into_response());
+        return package_versions_list_api_handler(
+            State(state),
+            OptionalAuthenticatedUser(user),
+            Path(name.to_string()),
+        )
+        .await
+        .map(|j| j.into_response());
     }
 
     // 3. Delete: DELETE "@cvrf/router" or "router"
     if method == Method::DELETE {
-        let user = user.ok_or(AppError::InternalError("Unauthorized: Missing or invalid token".to_string()))?; 
+        let user = user.ok_or_else(|| ApiError::Unauthorized("Missing or invalid token.".to_string()))?;
         return delete_package_handler(State(state), user, Path(path)).await.map(|r| r.into_response());
     }
 
@@ -57,7 +140,12 @@ pub async fn package_api_handler(
         
         if !is_namespaced_only && semver::Version::parse(potential_version).is_ok() {
             let name = &path[..idx];
-            return package_version_api_handler(State(state), Path((name.to_string(), potential_version.to_string()))).await;
+            return package_version_api_handler(
+                State(state),
+                OptionalAuthenticatedUser(user),
+                Path((name.to_string(), potential_version.to_string())),
+            )
+            .await;
         }
     }
 
@@ -65,15 +153,47 @@ pub async fn package_api_handler(
     package_latest_api_handler(State(state), OptionalAuthenticatedUser(user), Query(query), Path(path)).await
 }
 
-pub async fn package_versions_list_api_handler(Path(name): Path<String>) -> Result<Json<Vec<String>>, AppError> {
+pub async fn package_versions_list_api_handler(
+    State(state): State<Arc<AppState>>,
+    OptionalAuthenticatedUser(user): OptionalAuthenticatedUser,
+    Path(name): Path<String>,
+) -> Result<Json<Vec<String>>, ApiError> {
     if !is_valid_package_name(&name) {
-        return Err(AppError::NotFound);
+        return Err(ApiError::NotFound("Package not found.".to_string()));
     }
-    let versions = get_all_versions(&name);
-    if versions.is_empty() {
-        return Err(AppError::NotFound);
+    check_package_safety(&state, &name).await?;
+
+    let name_for_fs = name.clone();
+    let all_versions = tokio::task::spawn_blocking(move || get_all_versions(&name_for_fs))
+        .await
+        .map_err(|e| ApiError::InternalError(e.to_string()))?;
+
+    if all_versions.is_empty() {
+        return Err(ApiError::NotFound("Package not found.".to_string()));
     }
-    Ok(Json(versions))
+
+    let yanked: Vec<String> = sqlx::query_scalar(
+        "SELECT version FROM package_yanks WHERE package_name = $1"
+    )
+    .bind(&name)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let mut visible = Vec::new();
+    for ver in all_versions {
+        if yanked.contains(&ver) {
+            continue;
+        }
+        if verify_version_access(&state, user.as_ref(), &name, &ver).await.is_ok() {
+            visible.push(ver);
+        }
+    }
+
+    if visible.is_empty() {
+        return Err(ApiError::NotFound("No accessible versions found.".to_string()));
+    }
+    Ok(Json(visible))
 }
 
 
@@ -81,96 +201,51 @@ pub async fn package_version_download_handler(
     State(state): State<Arc<AppState>>,
     OptionalAuthenticatedUser(user): OptionalAuthenticatedUser,
     Path((name, version)): Path<(String, String)>,
-) -> Result<Response, AppError> {
+) -> Result<Response, ApiError> {
     if !is_valid_package_name(&name) || semver::Version::parse(&version).is_err() {
-        return Err(AppError::NotFound);
+        return Err(ApiError::NotFound("Package or version not found.".to_string()));
     }
 
     let (namespace, pkg_name) = split_package_name(&name);
-    let safety: Option<String> = sqlx::query_scalar("SELECT safety_status FROM packages WHERE name = $1")
-        .bind(&name)
-        .fetch_optional(&state.db)
-        .await
-        .map_err(|e| AppError::InternalError(e.to_string()))?;
+    check_package_safety(&state, &name).await?;
+    verify_version_access(&state, user.as_ref(), &name, &version).await?;
 
-    if let Some(status) = safety {
-        if status == "malware" {
-            return Err(AppError::InternalError("This package has been blocked due to malware detection.".to_string()));
+    let ns_clone = namespace.clone();
+    let pkg_clone = pkg_name.clone();
+    let ver_clone = version.clone();
+    let (actual_filename, file_bytes) = tokio::task::spawn_blocking(move || -> Result<(String, Vec<u8>), ApiError> {
+        let storage_root = std::fs::canonicalize("./storage/packages")
+            .unwrap_or_else(|_| std::path::PathBuf::from("./storage/packages"));
+        let version_dir = format!("./storage/packages/{}/{}/{}", ns_clone, pkg_clone, ver_clone);
+        let canonical_version_dir = std::path::Path::new(&version_dir)
+            .canonicalize()
+            .map_err(|_| ApiError::NotFound("Package version not found.".to_string()))?;
+
+        if !canonical_version_dir.starts_with(&storage_root) {
+            return Err(ApiError::NotFound("Package version not found.".to_string()));
         }
-    }
 
-    // Check release channel gating for this version
-    let channels: Vec<(String, String, i64)> = sqlx::query_as(
-        "SELECT visibility, enrollment_mode, id FROM package_channels WHERE package_id = $1 AND target_version = $2"
-    )
-    .bind(&name)
-    .bind(&version)
-    .fetch_all(&state.db)
+        let mut target_file_path = None;
+        let mut actual_filename = String::new();
+
+        if let Ok(entries) = std::fs::read_dir(&canonical_version_dir) {
+            for entry in entries.filter_map(Result::ok) {
+                let fname = entry.file_name().to_string_lossy().to_string();
+                if fname.ends_with(".tar.gz") {
+                    target_file_path = Some(entry.path());
+                    actual_filename = fname;
+                    break;
+                }
+            }
+        }
+
+        let pkg_path = target_file_path
+            .ok_or_else(|| ApiError::NotFound("Package archive not found.".to_string()))?;
+        let file_bytes = std::fs::read(pkg_path)?;
+        Ok((actual_filename, file_bytes))
+    })
     .await
-    .unwrap_or_default();
-
-    if !channels.is_empty() {
-        let has_public_open = channels.iter().any(|(vis, enr, _)| vis == "public" && enr == "open");
-        if !has_public_open {
-            let u = user.ok_or_else(|| {
-                AppError::Forbidden("Authentication required to access this release channel.".to_string())
-            })?;
-
-            let is_owner = crate::handlers::channels::check_package_ownership(&state, &u, &name).await.is_ok();
-            if !is_owner {
-                let mut is_approved = false;
-                for (_, _, ch_id) in &channels {
-                    let status: Option<String> = sqlx::query_scalar(
-                        "SELECT status FROM channel_memberships WHERE channel_id = $1 AND user_id = $2"
-                    )
-                    .bind(ch_id)
-                    .bind(u.id)
-                    .fetch_optional(&state.db)
-                    .await
-                    .unwrap_or(None);
-
-                    if status.as_deref() == Some("approved") {
-                        is_approved = true;
-                        break;
-                    }
-                }
-
-                if !is_approved {
-                    return Err(AppError::Forbidden("Access to this release channel is restricted to approved testers.".to_string()));
-                }
-            }
-        }
-    }
-
-    let storage_root = std::fs::canonicalize("./storage/packages")
-        .unwrap_or_else(|_| std::path::PathBuf::from("./storage/packages"));
-    let version_dir = format!("./storage/packages/{}/{}/{}", namespace, pkg_name, version);
-    let canonical_version_dir = match std::path::Path::new(&version_dir).canonicalize() {
-        Ok(c) => c,
-        Err(_) => return Err(AppError::NotFound),
-    };
-
-    if !canonical_version_dir.starts_with(&storage_root) {
-        return Err(AppError::NotFound);
-    }
-    
-    let mut target_file_path = None;
-    let mut actual_filename = String::new();
-
-    if let Ok(entries) = std::fs::read_dir(&canonical_version_dir) {
-        for entry in entries.filter_map(Result::ok) {
-            let fname = entry.file_name().to_string_lossy().to_string();
-            if fname.ends_with(".tar.gz") {
-                target_file_path = Some(entry.path());
-                actual_filename = fname;
-                break;
-            }
-        }
-    }
-
-    let pkg_path = target_file_path.ok_or(AppError::NotFound)?;
-    let file_bytes = std::fs::read(pkg_path)?;
-    // ----------------------------------
+    .map_err(|e| ApiError::InternalError(e.to_string()))??;
 
     sqlx::query("INSERT INTO packages (name, namespace, package_name, downloads) VALUES ($1, $2, $3, 1) ON CONFLICT(name) DO UPDATE SET downloads = packages.downloads + 1")
         .bind(&name)
@@ -178,7 +253,7 @@ pub async fn package_version_download_handler(
         .bind(&pkg_name)
         .execute(&state.db)
         .await
-        .map_err(|e| AppError::InternalError(e.to_string()))?;
+        .map_err(|e| ApiError::InternalError(e.to_string()))?;
 
     // Serve it back using the real, dynamic filename!
     let headers = [
@@ -273,8 +348,7 @@ pub async fn publish_handler(
                 tracing::warn!("User {} tried to publish to @global but is not authorized.", user.username);
                 return Err(StatusCode::FORBIDDEN);
             }
-        } else if namespace.starts_with('@') {
-            let org_slug = &namespace[1..];
+        } else if let Some(org_slug) = namespace.strip_prefix('@') {
             let org_id: Option<i64> = sqlx::query_scalar("SELECT id FROM organizations WHERE LOWER(name) = LOWER($1)")
                 .bind(org_slug)
                 .fetch_optional(&state.db)
@@ -286,9 +360,7 @@ pub async fn publish_handler(
 
             if let Some(oid) = org_id {
                 let mut authorized = false;
-                if user.is_admin() {
-                    authorized = true;
-                } else if user.org_id == Some(oid) {
+                if user.is_admin() || user.org_id == Some(oid) {
                     authorized = true;
                 } else {
                     let role: Option<String> = sqlx::query_scalar(
@@ -300,11 +372,10 @@ pub async fn publish_handler(
                     .await
                     .unwrap_or(None);
 
-                    if let Some(r) = role {
-                        if r == "owner" || r == "admin" || r == "maintainer" {
+                    if let Some(r) = role
+                        && (r == "owner" || r == "admin" || r == "maintainer") {
                             authorized = true;
                         }
-                    }
                 }
 
                 if !authorized {
@@ -328,8 +399,14 @@ pub async fn publish_handler(
              return Err(StatusCode::FORBIDDEN);
         }
 
-        // Malware scan before processing
-        let scan_result = scan_package(&bytes);
+        // Malware scan before processing (offloaded to blocking pool to avoid starving Tokio workers)
+        let bytes_for_scan = bytes.clone();
+        let scan_result = tokio::task::spawn_blocking(move || scan_package(&bytes_for_scan))
+            .await
+            .map_err(|e| {
+                tracing::error!("Malware scan task failed: {}", e);
+                StatusCode::INTERNAL_SERVER_ERROR
+            })?;
         let safety_status = if scan_result.is_clean {
             "safe"
         } else if scan_result.threats.iter().any(|t| t.to_lowercase().contains("malware") || t.to_lowercase().contains("eicar")) {
@@ -378,11 +455,10 @@ pub async fn publish_handler(
                     .await
                     .unwrap_or(None);
 
-                    if let Some(r) = role {
-                        if r == "owner" || r == "admin" || r == "maintainer" {
+                    if let Some(r) = role
+                        && (r == "owner" || r == "admin" || r == "maintainer") {
                             authorized = true;
                         }
-                    }
                 }
                 if !authorized {
                     tracing::warn!("User {} tried to publish org package '{}' without permission", user.username, manifest.name);
@@ -411,6 +487,10 @@ pub async fn publish_handler(
             tracing::info!("Claimed ownership of new package '{}' (org: {:?}, user: {:?})", manifest.name, org_id_opt, publisher_uid);
         }
 
+        // Acquire per-package lock to serialize concurrent multi-arch merges & manifest writes
+        let pkg_lock = state.lock_package(&manifest.name).await;
+        let _pkg_guard = pkg_lock.lock().await;
+
         sqlx::query("INSERT INTO packages (name, namespace, package_name, safety_status) VALUES ($1, $2, $3, $4) ON CONFLICT(name) DO UPDATE SET updated_at = CURRENT_TIMESTAMP, safety_status = $4, namespace = $2, package_name = $3")
             .bind(&manifest.name)
             .bind(&namespace)
@@ -423,39 +503,6 @@ pub async fn publish_handler(
                 StatusCode::INTERNAL_SERVER_ERROR
             })?;
 
-        // Merge Strategy
-        let pkg_dir = format!("./storage/packages/{}/{}/{}", namespace, pkg_name, manifest.version);
-        let manifest_path = format!("{}/package.json", pkg_dir);
-        
-        if std::path::Path::new(&manifest_path).exists() {
-            tracing::info!("Version {} of {} already exists. Merging targets...", manifest.version, manifest.name);
-            let existing_manifest_str = std::fs::read_to_string(&manifest_path).map_err(|e| {
-                tracing::error!("File error (read existing manifest): {}", e);
-                StatusCode::INTERNAL_SERVER_ERROR
-            })?;
-            let mut existing_manifest: PackageManifest = serde_json::from_str(&existing_manifest_str).map_err(|e| {
-                tracing::error!("JSON error (parse existing manifest): {}", e);
-                StatusCode::INTERNAL_SERVER_ERROR
-            })?;
-            
-            // Merge new targets into existing targets
-            if let Some(new_targets) = manifest.targets {
-                let targets = existing_manifest.targets.get_or_insert_with(std::collections::HashMap::new);
-                for (target, info) in new_targets {
-                    targets.insert(target, info);
-                }
-            }
-            
-            // Use the merged manifest
-            manifest = existing_manifest;
-        } else {
-            // New version, create directory
-            std::fs::create_dir_all(&pkg_dir).map_err(|e| {
-                tracing::error!("File error (create pkg dir): {}", e);
-                StatusCode::INTERNAL_SERVER_ERROR
-            })?;
-        }
-
         // Save the tarball with its original filename (important for multi-arch)
         let raw_save_filename = match filename {
             Some(f) if is_valid_filename(&f) => f,
@@ -467,34 +514,85 @@ pub async fn publish_handler(
             }
             _ => raw_save_filename,
         };
+
+        let pkg_dir = format!("./storage/packages/{}/{}/{}", namespace, pkg_name, manifest.version);
+        let manifest_path = format!("{}/package.json", pkg_dir);
         let full_save_path = format!("{}/{}", pkg_dir, save_filename);
-        std::fs::write(&full_save_path, bytes)
-            .map_err(|e| {
+
+        let pkg_dir_fs = pkg_dir.clone();
+        let manifest_path_fs = manifest_path.clone();
+        let full_save_path_fs = full_save_path.clone();
+        let incoming_manifest = manifest.clone();
+        let bytes_for_write = bytes.clone();
+
+        manifest = tokio::task::spawn_blocking(move || -> Result<PackageManifest, StatusCode> {
+            let mut merged_manifest = incoming_manifest;
+            if std::path::Path::new(&manifest_path_fs).exists() {
+                tracing::info!(
+                    "Version {} of {} already exists. Merging targets...",
+                    merged_manifest.version,
+                    merged_manifest.name
+                );
+                let existing_manifest_str = std::fs::read_to_string(&manifest_path_fs).map_err(|e| {
+                    tracing::error!("File error (read existing manifest): {}", e);
+                    StatusCode::INTERNAL_SERVER_ERROR
+                })?;
+                let mut existing_manifest: PackageManifest =
+                    serde_json::from_str(&existing_manifest_str).map_err(|e| {
+                        tracing::error!("JSON error (parse existing manifest): {}", e);
+                        StatusCode::INTERNAL_SERVER_ERROR
+                    })?;
+
+                if let Some(new_targets) = merged_manifest.targets {
+                    let targets = existing_manifest
+                        .targets
+                        .get_or_insert_with(std::collections::HashMap::new);
+                    for (target, info) in new_targets {
+                        targets.insert(target, info);
+                    }
+                }
+                merged_manifest = existing_manifest;
+            } else {
+                std::fs::create_dir_all(&pkg_dir_fs).map_err(|e| {
+                    tracing::error!("File error (create pkg dir): {}", e);
+                    StatusCode::INTERNAL_SERVER_ERROR
+                })?;
+            }
+
+            atomic_write_file(std::path::Path::new(&full_save_path_fs), &bytes_for_write).map_err(|e| {
                 tracing::error!("File error (write tarball): {}", e);
                 StatusCode::INTERNAL_SERVER_ERROR
             })?;
 
-        // Update file map for quick downloads
-        {
-            let mut map = state.file_map.write().await;
-            map.insert(save_filename, full_save_path);
-        }
-
-        // Save updated manifest
-        let updated_json = serde_json::to_string_pretty(&manifest)
-            .map_err(|e| {
+            let updated_json = serde_json::to_string_pretty(&merged_manifest).map_err(|e| {
                 tracing::error!("JSON error (serialize merged manifest): {}", e);
                 StatusCode::INTERNAL_SERVER_ERROR
             })?;
-        std::fs::write(&manifest_path, updated_json)
-            .map_err(|e| {
+            atomic_write_file(std::path::Path::new(&manifest_path_fs), updated_json.as_bytes()).map_err(|e| {
                 tracing::error!("File error (write merged manifest): {}", e);
                 StatusCode::INTERNAL_SERVER_ERROR
             })?;
 
+            Ok(merged_manifest)
+        })
+        .await
+        .map_err(|e| {
+            tracing::error!("Publish disk task failed: {}", e);
+            StatusCode::INTERNAL_SERVER_ERROR
+        })??;
+
+        // Update file map under collision-free scoped key
+        {
+            let mut map = state.file_map.write().await;
+            map.insert(file_map_key(&namespace, &pkg_name, &save_filename), full_save_path);
+        }
+
+        // Update package_index only if candidate version >= existing semver
         {
             let mut index = state.package_index.write().await;
-            index.insert(manifest.name.clone(), manifest.clone());
+            if should_replace_manifest(index.get(&manifest.name), &manifest) {
+                index.insert(manifest.name.clone(), manifest.clone());
+            }
         }
 
         // Update release channels
@@ -552,83 +650,93 @@ pub async fn download_handler(
     State(state): State<Arc<AppState>>,
     OptionalAuthenticatedUser(user): OptionalAuthenticatedUser,
     Path(file): Path<String>,
-) -> Result<Response, AppError> {
-    if !is_valid_filename(&file) {
-        return Err(AppError::NotFound);
-    }
-
-    let storage_root = std::fs::canonicalize("./storage")
-        .unwrap_or_else(|_| std::path::PathBuf::from("./storage"));
+) -> Result<Response, ApiError> {
+    // Support both bare filename (`foo-1.0.0.tar.gz`) and scoped path (`@ns/pkg/foo-1.0.0.tar.gz`)
+    let (scoped_lookup, bare_filename) = if file.contains('/') {
+        let parts: Vec<&str> = file.split('/').collect();
+        if parts.len() == 3
+            && is_valid_filename(parts[0])
+            && is_valid_filename(parts[1])
+            && is_valid_filename(parts[2])
+        {
+            (Some(file.clone()), parts[2].to_string())
+        } else {
+            return Err(ApiError::NotFound("File not found.".to_string()));
+        }
+    } else {
+        if !is_valid_filename(&file) {
+            return Err(ApiError::NotFound("File not found.".to_string()));
+        }
+        (None, file.clone())
+    };
 
     // Check file_map first for high-performance lookup of multi-arch files
     let path_from_map = {
         let map = state.file_map.read().await;
-        map.get(&file).cloned()
+        if let Some(ref scoped) = scoped_lookup {
+            map.get(scoped).cloned()
+        } else {
+            let suffix = format!("/{}", bare_filename);
+            map.iter()
+                .find(|(k, _)| *k == &bare_filename || k.ends_with(&suffix))
+                .map(|(_, v)| v.clone())
+        }
     };
 
-    let target_path = if let Some(path) = path_from_map {
-        let p = std::path::PathBuf::from(path);
-        if let Ok(canonical) = p.canonicalize() {
-            if canonical.starts_with(&storage_root) && canonical.is_file() {
-                Some(canonical)
-            } else {
-                None
-            }
+    let bare_for_fs = bare_filename.clone();
+    let target_path = tokio::task::spawn_blocking(move || -> Result<std::path::PathBuf, ApiError> {
+        let storage_root = std::fs::canonicalize("./storage")
+            .unwrap_or_else(|_| std::path::PathBuf::from("./storage"));
+
+        if let Some(path) = path_from_map {
+            let p = std::path::PathBuf::from(path);
+            if let Ok(canonical) = p.canonicalize()
+                && canonical.starts_with(&storage_root) && canonical.is_file() {
+                    return Ok(canonical);
+                }
+        }
+
+        let fallback_name = if bare_for_fs.starts_with('@') {
+            bare_for_fs
+                .split_once('_')
+                .map(|(ns, rest)| (ns.to_string(), rest.to_string()))
         } else {
             None
-        }
-    } else {
-        None
-    };
+        };
 
-    let target_path = match target_path {
-        Some(p) => p,
-        None => {
-            let fallback_name = if file.starts_with('@') {
-                file.split_once('_').map(|(ns, rest)| (ns.to_string(), rest.to_string()))
-            } else {
-                None
-            };
-
-            // Safe search in storage/packages for a file with this filename (or post-transfer legacy filename)
-            let packages_dir = storage_root.join("packages");
-            let mut found = None;
-            if packages_dir.exists() {
-                let mut stack = vec![packages_dir];
-                while let Some(dir) = stack.pop() {
-                    if let Ok(entries) = std::fs::read_dir(dir) {
-                        for entry in entries.filter_map(Result::ok) {
-                            let p = entry.path();
-                            if p.is_dir() {
-                                stack.push(p);
-                            } else {
-                                let fname = p.file_name().and_then(|s| s.to_str());
-                                let is_exact = fname == Some(&file);
-                                let is_transferred_match = match (&fallback_name, fname) {
-                                    (Some((ns, rest)), Some(f)) => {
-                                        f == rest && p.to_string_lossy().contains(&format!("/{}/", ns))
-                                    }
-                                    _ => false,
-                                };
-                                if is_exact || is_transferred_match {
-                                    if let Ok(canonical) = p.canonicalize() {
-                                        if canonical.starts_with(&storage_root) && canonical.is_file() {
-                                            found = Some(canonical);
-                                            break;
-                                        }
-                                    }
+        // Safe search in storage/packages for a file with this filename (or post-transfer legacy filename)
+        let packages_dir = storage_root.join("packages");
+        if packages_dir.exists() {
+            let mut stack = vec![packages_dir];
+            while let Some(dir) = stack.pop() {
+                if let Ok(entries) = std::fs::read_dir(dir) {
+                    for entry in entries.filter_map(Result::ok) {
+                        let p = entry.path();
+                        if p.is_dir() {
+                            stack.push(p);
+                        } else {
+                            let fname = p.file_name().and_then(|s| s.to_str());
+                            let is_exact = fname == Some(bare_for_fs.as_str());
+                            let is_transferred_match = match (&fallback_name, fname) {
+                                (Some((ns, rest)), Some(f)) => {
+                                    f == rest && p.to_string_lossy().contains(&format!("/{}/", ns))
                                 }
-                            }
+                                _ => false,
+                            };
+                            if (is_exact || is_transferred_match)
+                                && let Ok(canonical) = p.canonicalize()
+                                    && canonical.starts_with(&storage_root) && canonical.is_file() {
+                                        return Ok(canonical);
+                                    }
                         }
-                    }
-                    if found.is_some() {
-                        break;
                     }
                 }
             }
-            found.ok_or(AppError::NotFound)?
         }
-    };
+        Err(ApiError::NotFound("File not found.".to_string()))
+    })
+    .await
+    .map_err(|e| ApiError::InternalError(e.to_string()))??;
 
     // Extract package name and version from target_path:
     // path structure: ./storage/packages/<namespace>/<pkg_name>/<version>/<filename>
@@ -651,73 +759,27 @@ pub async fn download_handler(
         }
     };
 
-    // Release channel gating check for versions exclusive to private or gated beta channels
-    if !pkg_full_name.is_empty() && !version.is_empty() {
-        let channels: Vec<(String, String, i64)> = sqlx::query_as(
-            "SELECT visibility, enrollment_mode, id FROM package_channels WHERE package_id = $1 AND target_version = $2"
-        )
-        .bind(&pkg_full_name)
-        .bind(&version)
-        .fetch_all(&state.db)
-        .await
-        .unwrap_or_default();
-
-        if !channels.is_empty() {
-            let has_public_open = channels.iter().any(|(vis, enr, _)| vis == "public" && enr == "open");
-            if !has_public_open {
-                // Version is exclusive to private or gated channels!
-                let u = user.as_ref().ok_or_else(|| {
-                    AppError::Forbidden("Authentication required to access this release channel.".to_string())
-                })?;
-
-                let is_owner = crate::handlers::channels::check_package_ownership(&state, u, &pkg_full_name).await.is_ok();
-                if !is_owner {
-                    let mut is_approved = false;
-                    for (_, _, ch_id) in &channels {
-                        let status: Option<String> = sqlx::query_scalar(
-                            "SELECT status FROM channel_memberships WHERE channel_id = $1 AND user_id = $2"
-                        )
-                        .bind(ch_id)
-                        .bind(u.id)
-                        .fetch_optional(&state.db)
-                        .await
-                        .unwrap_or(None);
-
-                        if status.as_deref() == Some("approved") {
-                            is_approved = true;
-                            break;
-                        }
-                    }
-
-                    if !is_approved {
-                        return Err(AppError::Forbidden("Access to this release channel is restricted to approved testers.".to_string()));
-                    }
-                }
-            }
+    // Enforce malware block and release channel gating
+    if !pkg_full_name.is_empty() {
+        check_package_safety(&state, &pkg_full_name).await?;
+        if !version.is_empty() {
+            verify_version_access(&state, user.as_ref(), &pkg_full_name, &version).await?;
         }
     }
 
-    let file_bytes = std::fs::read(&target_path)?;
+    let file_bytes = tokio::fs::read(&target_path).await?;
 
-    // Increment download count (best effort)
-    if let Some(idx) = file.rfind('-') {
-        let pkg_name = &file[..idx];
-        let normalized_name = if pkg_name.starts_with('@') && pkg_name.contains('_') {
-            pkg_name.replacen('_', "/", 1)
-        } else {
-            pkg_name.to_string()
-        };
-        
-        let _ = sqlx::query("UPDATE packages SET downloads = downloads + 1 WHERE name = $1 OR name = $2")
-            .bind(&normalized_name)
-            .bind(pkg_name)
+    // Increment download count using canonical pkg_full_name (works for hyphenated names and multi-arch suffixes)
+    if !pkg_full_name.is_empty() {
+        let _ = sqlx::query("UPDATE packages SET downloads = downloads + 1 WHERE name = $1")
+            .bind(&pkg_full_name)
             .execute(&state.db)
             .await;
     }
 
     let headers = [
         ("content-type", "application/gzip"),
-        ("content-disposition", &format!("attachment; filename=\"{}\"", file)),
+        ("content-disposition", &format!("attachment; filename=\"{}\"", bare_filename)),
     ];
 
     Ok((headers, file_bytes).into_response())
@@ -728,10 +790,11 @@ pub async fn package_latest_api_handler(
     OptionalAuthenticatedUser(user): OptionalAuthenticatedUser,
     Query(query): Query<ChannelQueryParams>,
     Path(name): Path<String>,
-) -> Result<Response, AppError> {
+) -> Result<Response, ApiError> {
     if !is_valid_package_name(&name) {
-        return Err(AppError::NotFound);
+        return Err(ApiError::NotFound("Package not found.".to_string()));
     }
+    check_package_safety(&state, &name).await?;
 
     let target_channel_name = query.channel.as_deref().unwrap_or("stable");
     
@@ -752,7 +815,9 @@ pub async fn package_latest_api_handler(
         if channel.visibility == "private" {
             let is_allowed = match &user {
                 Some(u) => {
-                    let is_owner = crate::handlers::channels::check_package_ownership(&state, u, &name).await.is_ok();
+                    let is_owner = crate::handlers::channels::is_package_owner(&state, u, &name)
+                        .await
+                        .unwrap_or(false);
                     if is_owner {
                         true
                     } else {
@@ -771,7 +836,7 @@ pub async fn package_latest_api_handler(
             };
 
             if !is_allowed {
-                return Err(AppError::NotFound);
+                return Err(ApiError::NotFound("Package or channel not found.".to_string()));
             }
         }
 
@@ -799,11 +864,13 @@ pub async fn package_latest_api_handler(
                 .fetch_optional(&state.db)
                 .await
                 .unwrap_or(None);
-                stable_target.or_else(|| get_latest_version(&name))
+                stable_target
             }
         } else {
             channel.target_version
         }
+    } else if target_channel_name != "stable" {
+        return Err(ApiError::NotFound("Release channel not found.".to_string()));
     } else {
         None
     };
@@ -816,22 +883,37 @@ pub async fn package_latest_api_handler(
     .await
     .unwrap_or_default();
 
-    let non_yanked_latest = || {
-        crate::utils::get_all_versions(&name)
-            .into_iter()
-            .find(|v| !yanked_versions.contains(v))
-    };
-
     let latest = match chosen_version {
         Some(v) if !yanked_versions.contains(&v) => Some(v),
-        _ => non_yanked_latest(),
+        Some(_) if target_channel_name != "stable" => {
+            // Do not leak versions from other channels when an explicit channel's target is yanked
+            None
+        }
+        _ => {
+            let name_for_fs = name.clone();
+            let all_versions = tokio::task::spawn_blocking(move || get_all_versions(&name_for_fs))
+                .await
+                .map_err(|e| ApiError::InternalError(e.to_string()))?;
+
+            let mut found = None;
+            for v in all_versions {
+                if yanked_versions.contains(&v) {
+                    continue;
+                }
+                if verify_version_access(&state, user.as_ref(), &name, &v).await.is_ok() {
+                    found = Some(v);
+                    break;
+                }
+            }
+            found
+        }
     }
-    .ok_or(AppError::NotFound)?;
+    .ok_or_else(|| ApiError::NotFound("No accessible version found.".to_string()))?;
 
     let (namespace, pkg_name) = split_package_name(&name);
     let manifest_path = format!("./storage/packages/{}/{}/{}/package.json", namespace, pkg_name, latest);
     
-    let raw_json = std::fs::read_to_string(manifest_path)?;
+    let raw_json = tokio::fs::read_to_string(manifest_path).await?;
     let mut manifest: PackageManifest = serde_json::from_str(&raw_json)?;
 
     if let Ok(Some((is_dep, dep_msg))) = sqlx::query_as::<_, (bool, Option<String>)>(
@@ -851,15 +933,19 @@ pub async fn package_latest_api_handler(
 
 pub async fn package_version_api_handler(
     State(state): State<Arc<AppState>>,
+    OptionalAuthenticatedUser(user): OptionalAuthenticatedUser,
     Path((name, version)): Path<(String, String)>,
-) -> Result<Response, AppError> {
+) -> Result<Response, ApiError> {
     if !is_valid_package_name(&name) || semver::Version::parse(&version).is_err() {
-        return Err(AppError::NotFound);
+        return Err(ApiError::NotFound("Package or version not found.".to_string()));
     }
+    check_package_safety(&state, &name).await?;
+    verify_version_access(&state, user.as_ref(), &name, &version).await?;
+
     let (namespace, pkg_name) = split_package_name(&name);
     let manifest_path = format!("./storage/packages/{}/{}/{}/package.json", namespace, pkg_name, version);
     
-    let raw_json = std::fs::read_to_string(manifest_path)?;
+    let raw_json = tokio::fs::read_to_string(manifest_path).await?;
     let mut manifest: PackageManifest = serde_json::from_str(&raw_json)?;
 
     if let Ok(Some((is_dep, dep_msg))) = sqlx::query_as::<_, (bool, Option<String>)>(
@@ -879,7 +965,7 @@ pub async fn package_version_api_handler(
 pub async fn search_api_handler(
     State(state): State<Arc<AppState>>,
     Query(params): Query<SearchParams>,
-) -> Result<Json<Vec<PackageManifest>>, AppError> {
+) -> Result<Json<Vec<PackageManifest>>, ApiError> {
     let query = params.q.to_lowercase();
 
     let index = state.package_index.read().await;
@@ -899,9 +985,15 @@ pub async fn delete_package_handler(
     State(state): State<Arc<AppState>>,
     user: AuthenticatedUser,
     Path(name): Path<String>,
-) -> Result<impl IntoResponse, AppError> {
+) -> Result<impl IntoResponse, ApiError> {
+    if !user.has_scope("publish") {
+        return Err(ApiError::Forbidden(
+            "Token lacks required 'publish' scope to delete packages.".to_string(),
+        ));
+    }
+
     if !is_valid_package_name(&name) {
-        return Err(AppError::NotFound);
+        return Err(ApiError::NotFound("Package not found.".to_string()));
     }
 
     tracing::info!("User {} is attempting to delete package '{}'...", user.username, name);
@@ -917,7 +1009,7 @@ pub async fn delete_package_handler(
         .await
         .map_err(|e| {
             tracing::error!("Database error in delete_package_handler (modern owner fetch): {}", e);
-            AppError::InternalError(e.to_string())
+            ApiError::InternalError(e.to_string())
         })?;
 
     tracing::debug!("Modern owner lookup result: {:?}", owner_id);
@@ -955,11 +1047,10 @@ pub async fn delete_package_handler(
                 .await
                 .unwrap_or(None);
 
-                if let Some(r) = role {
-                    if r == "owner" || r == "admin" {
+                if let Some(r) = role
+                    && (r == "owner" || r == "admin") {
                         is_authorized = true;
                     }
-                }
             }
         }
     }
@@ -971,14 +1062,17 @@ pub async fn delete_package_handler(
             }
             Some(uid) => {
                 tracing::warn!("Forbidden: User {} (id={}) tried to delete '{}' owned by id={}", user.username, user.id, name, uid);
-                return Err(AppError::InternalError("Forbidden: You do not own this package.".to_string()));
+                return Err(ApiError::Forbidden("You do not own this package.".to_string()));
             }
             None => {
                 tracing::warn!("Delete failed: Package '{}' (ns: {}, name: {}) not found in owners table.", name, namespace, pkg_name);
-                return Err(AppError::NotFound);
+                return Err(ApiError::NotFound("Package not found.".to_string()));
             }
         }
     }
+
+    let pkg_lock = state.lock_package(&name).await;
+    let _pkg_guard = pkg_lock.lock().await;
 
     sqlx::query("DELETE FROM package_owners WHERE (package_name = $1 AND namespace = $2) OR package_name = $3")
         .bind(&pkg_name)
@@ -986,13 +1080,13 @@ pub async fn delete_package_handler(
         .bind(&name)
         .execute(&state.db)
         .await
-        .map_err(|e| AppError::InternalError(e.to_string()))?;
+        .map_err(|e| ApiError::InternalError(e.to_string()))?;
 
     sqlx::query("DELETE FROM packages WHERE name = $1")
         .bind(&name)
         .execute(&state.db)
         .await
-        .map_err(|e| AppError::InternalError(e.to_string()))?;
+        .map_err(|e| ApiError::InternalError(e.to_string()))?;
 
     {
         let mut index = state.package_index.write().await;
@@ -1000,16 +1094,29 @@ pub async fn delete_package_handler(
     }
 
     let pkg_dir = format!("./storage/packages/{}/{}", namespace, pkg_name);
-    let path = std::path::Path::new(&pkg_dir);
-    if path.exists() {
-        if let Ok(canonical) = path.canonicalize() {
-            let storage_root = std::fs::canonicalize("./storage/packages")
-                .unwrap_or_else(|_| std::path::PathBuf::from("./storage/packages"));
-            if canonical.starts_with(&storage_root) {
-                std::fs::remove_dir_all(canonical).map_err(|e| AppError::InternalError(e.to_string()))?;
-            }
-        }
+    {
+        let mut map = state.file_map.write().await;
+        let path_prefix = format!("{}/", pkg_dir);
+        let key_prefix = format!("{}/{}/", namespace, pkg_name);
+        map.retain(|k, v| !k.starts_with(&key_prefix) && !v.starts_with(&path_prefix) && v != &pkg_dir);
     }
+
+    let pkg_dir_fs = pkg_dir.clone();
+    tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+        let path = std::path::Path::new(&pkg_dir_fs);
+        if path.exists()
+            && let Ok(canonical) = path.canonicalize() {
+                let storage_root = std::fs::canonicalize("./storage/packages")
+                    .unwrap_or_else(|_| std::path::PathBuf::from("./storage/packages"));
+                if canonical.starts_with(&storage_root) {
+                    std::fs::remove_dir_all(canonical)?;
+                }
+            }
+        Ok(())
+    })
+    .await
+    .map_err(|e| ApiError::InternalError(e.to_string()))?
+    .map_err(|e| ApiError::InternalError(e.to_string()))?;
 
     tracing::info!("Package '{}' deleted by user {}", name, user.username);
     crate::utils::record_audit_log(
@@ -1027,9 +1134,9 @@ pub async fn delete_package_handler(
 pub async fn get_author_keys_handler(
     State(state): State<Arc<AppState>>,
     Path(author_name): Path<String>,
-) -> Result<Json<AuthorKeysResponse>, AppError> {
+) -> Result<Json<AuthorKeysResponse>, ApiError> {
     if !crate::utils::is_valid_identifier(&author_name) {
-        return Err(AppError::NotFound);
+        return Err(ApiError::NotFound("Author not found.".to_string()));
     }
     let keys: Vec<PublicKeyEntry> = sqlx::query_as(
         "SELECT uk.key_name as name, uk.public_key as key 
@@ -1041,7 +1148,7 @@ pub async fn get_author_keys_handler(
     .bind(&author_name)
     .fetch_all(&state.db)
     .await
-    .map_err(|e| AppError::InternalError(e.to_string()))?;
+    .map_err(|e| ApiError::InternalError(e.to_string()))?;
 
     Ok(Json(AuthorKeysResponse {
         author: author_name,
@@ -1060,9 +1167,14 @@ pub async fn yank_version_handler(
     if !user.has_scope("publish") {
         return Err(StatusCode::FORBIDDEN);
     }
-    crate::handlers::channels::check_package_ownership(&state, &user, &package).await?;
+    if !crate::handlers::channels::is_package_owner(&state, &user, &package).await? {
+        return Err(StatusCode::FORBIDDEN);
+    }
 
-    let versions = crate::utils::get_all_versions(&package);
+    let pkg_for_fs = package.clone();
+    let versions = tokio::task::spawn_blocking(move || crate::utils::get_all_versions(&pkg_for_fs))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     if !versions.contains(&version) {
         return Err(StatusCode::NOT_FOUND);
     }
@@ -1121,7 +1233,9 @@ pub async fn unyank_version_handler(
     if !user.has_scope("publish") {
         return Err(StatusCode::FORBIDDEN);
     }
-    crate::handlers::channels::check_package_ownership(&state, &user, &package).await?;
+    if !crate::handlers::channels::is_package_owner(&state, &user, &package).await? {
+        return Err(StatusCode::FORBIDDEN);
+    }
 
     let res = sqlx::query("DELETE FROM package_yanks WHERE package_name = $1 AND version = $2")
         .bind(&package)
@@ -1200,7 +1314,9 @@ pub async fn transfer_package_handler(
     if !user.has_scope("publish") {
         return Err(StatusCode::FORBIDDEN);
     }
-    crate::handlers::channels::check_package_ownership(&state, &user, &package).await?;
+    if !crate::handlers::channels::is_package_owner(&state, &user, &package).await? {
+        return Err(StatusCode::FORBIDDEN);
+    }
 
     let target_org_slug = payload.target_org.trim().trim_start_matches('@').to_lowercase();
     let org_row: Option<(i64, String)> = sqlx::query_as(
@@ -1238,6 +1354,17 @@ pub async fn transfer_package_handler(
         return Err(StatusCode::BAD_REQUEST);
     }
 
+    // Acquire per-package locks in deterministic order to prevent races with concurrent publishes
+    let (first_key, second_key) = if package.to_lowercase() <= new_full_name.to_lowercase() {
+        (package.clone(), new_full_name.clone())
+    } else {
+        (new_full_name.clone(), package.clone())
+    };
+    let lock1 = state.lock_package(&first_key).await;
+    let lock2 = state.lock_package(&second_key).await;
+    let _g1 = lock1.lock().await;
+    let _g2 = lock2.lock().await;
+
     // Check target package name doesn't already exist
     let exists: Option<String> = sqlx::query_scalar("SELECT name FROM packages WHERE name = $1")
         .bind(&new_full_name)
@@ -1253,10 +1380,10 @@ pub async fn transfer_package_handler(
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 
-    // Insert new package row first so package_channels FK is satisfied during transfer
+    // Insert new package row first so package_channels/yanks/webhooks FKs are satisfied during transfer
     let inserted = sqlx::query(
-        "INSERT INTO packages (name, namespace, package_name, downloads, is_verified, safety_status, updated_at)
-         SELECT $1, $2, $3, downloads, is_verified, safety_status, CURRENT_TIMESTAMP
+        "INSERT INTO packages (name, namespace, package_name, downloads, is_verified, safety_status, is_deprecated, deprecation_message, updated_at)
+         SELECT $1, $2, $3, downloads, is_verified, safety_status, COALESCE(is_deprecated, FALSE), COALESCE(deprecation_message, ''), CURRENT_TIMESTAMP
          FROM packages WHERE name = $4"
     )
     .bind(&new_full_name)
@@ -1307,6 +1434,16 @@ pub async fn transfer_package_handler(
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
 
+    sqlx::query("UPDATE webhooks SET package_id = $1 WHERE package_id = $2")
+        .bind(&new_full_name)
+        .bind(&package)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| {
+            tracing::error!("Transfer update webhooks error: {}", e);
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+
     sqlx::query("DELETE FROM packages WHERE name = $1")
         .bind(&package)
         .execute(&mut *tx)
@@ -1321,52 +1458,59 @@ pub async fn transfer_package_handler(
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 
-    // Move storage directory and update manifests on disk
-    let old_dir = std::path::PathBuf::from(format!("./storage/packages/{}/{}", old_ns, pkg_name));
-    let new_parent = std::path::PathBuf::from(format!("./storage/packages/{}", new_ns));
-    let new_dir = new_parent.join(&pkg_name);
+    // Move storage directory, atomically update manifests on disk, and rebuild in-memory index
+    let old_ns_fs = old_ns.clone();
+    let new_ns_fs = new_ns.clone();
+    let pkg_name_fs = pkg_name.clone();
+    let package_fs = package.clone();
+    let new_full_name_fs = new_full_name.clone();
 
-    if old_dir.exists() {
-        let _ = std::fs::create_dir_all(&new_parent);
-        if std::fs::rename(&old_dir, &new_dir).is_ok() {
-            let old_prefix = format!("{}-", package.replace('/', "_"));
-            let new_prefix = format!("{}-", new_full_name.replace('/', "_"));
+    let (new_index, new_file_map) = tokio::task::spawn_blocking(move || {
+        let old_dir = std::path::PathBuf::from(format!("./storage/packages/{}/{}", old_ns_fs, pkg_name_fs));
+        let new_parent = std::path::PathBuf::from(format!("./storage/packages/{}", new_ns_fs));
+        let new_dir = new_parent.join(&pkg_name_fs);
 
-            // Update manifest.name in version JSON files and rename tarballs
-            if let Ok(entries) = std::fs::read_dir(&new_dir) {
-                for ver_entry in entries.filter_map(Result::ok) {
-                    let ver_path = ver_entry.path();
-                    if ver_path.is_dir() {
-                        if let Ok(files) = std::fs::read_dir(&ver_path) {
-                            for f in files.filter_map(Result::ok) {
-                                let fp = f.path();
-                                if fp.extension().and_then(|e| e.to_str()) == Some("json") {
-                                    if let Ok(json_str) = std::fs::read_to_string(&fp) {
-                                        if let Ok(mut manifest) = serde_json::from_str::<PackageManifest>(&json_str) {
-                                            manifest.name = new_full_name.clone();
-                                            if let Ok(updated) = serde_json::to_string_pretty(&manifest) {
-                                                let _ = std::fs::write(&fp, updated);
+        if old_dir.exists() {
+            let _ = std::fs::create_dir_all(&new_parent);
+            if std::fs::rename(&old_dir, &new_dir).is_ok() {
+                let old_prefix = format!("{}-", package_fs.replace('/', "_"));
+                let new_prefix = format!("{}-", new_full_name_fs.replace('/', "_"));
+
+                if let Ok(entries) = std::fs::read_dir(&new_dir) {
+                    for ver_entry in entries.filter_map(Result::ok) {
+                        let ver_path = ver_entry.path();
+                        if ver_path.is_dir()
+                            && let Ok(files) = std::fs::read_dir(&ver_path) {
+                                for f in files.filter_map(Result::ok) {
+                                    let fp = f.path();
+                                    if fp.extension().and_then(|e| e.to_str()) == Some("json") {
+                                        if let Ok(json_str) = std::fs::read_to_string(&fp)
+                                            && let Ok(mut manifest) = serde_json::from_str::<PackageManifest>(&json_str) {
+                                                manifest.name = new_full_name_fs.clone();
+                                                if let Ok(updated) = serde_json::to_string_pretty(&manifest) {
+                                                    let _ = atomic_write_file(&fp, updated.as_bytes());
+                                                }
                                             }
+                                    } else if let Some(fname) = fp.file_name().and_then(|s| s.to_str())
+                                        && fname.ends_with(".tar.gz") && fname.starts_with(&old_prefix) {
+                                            let new_fname = format!("{}{}", new_prefix, &fname[old_prefix.len()..]);
+                                            let _ = std::fs::rename(&fp, ver_path.join(new_fname));
                                         }
-                                    }
-                                } else if let Some(fname) = fp.file_name().and_then(|s| s.to_str()) {
-                                    if fname.ends_with(".tar.gz") && fname.starts_with(&old_prefix) {
-                                        let new_fname = format!("{}{}", new_prefix, &fname[old_prefix.len()..]);
-                                        let _ = std::fs::rename(&fp, ver_path.join(new_fname));
-                                    }
                                 }
                             }
-                        }
                     }
                 }
             }
         }
-    }
 
-    // Rebuild in-memory index and file_map
-    {
         let mut new_file_map = std::collections::HashMap::new();
         let new_index = crate::utils::build_initial_index(&mut new_file_map);
+        (new_index, new_file_map)
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    {
         let mut idx_w = state.package_index.write().await;
         *idx_w = new_index;
         let mut map_w = state.file_map.write().await;
@@ -1408,7 +1552,9 @@ pub async fn deprecate_package_handler(
     if !user.has_scope("publish") {
         return Err(StatusCode::FORBIDDEN);
     }
-    crate::handlers::channels::check_package_ownership(&state, &user, &package).await?;
+    if !crate::handlers::channels::is_package_owner(&state, &user, &package).await? {
+        return Err(StatusCode::FORBIDDEN);
+    }
 
     let msg = payload.message.unwrap_or_default().trim().to_string();
     let res = sqlx::query(
@@ -1459,7 +1605,9 @@ pub async fn undeprecate_package_handler(
     if !user.has_scope("publish") {
         return Err(StatusCode::FORBIDDEN);
     }
-    crate::handlers::channels::check_package_ownership(&state, &user, &package).await?;
+    if !crate::handlers::channels::is_package_owner(&state, &user, &package).await? {
+        return Err(StatusCode::FORBIDDEN);
+    }
 
     let res = sqlx::query(
         "UPDATE packages SET is_deprecated = FALSE, deprecation_message = '', updated_at = CURRENT_TIMESTAMP WHERE name = $1"
@@ -1497,7 +1645,12 @@ pub async fn list_package_webhooks_handler(
     user: crate::state::AuthenticatedUser,
     package: String,
 ) -> Result<Response, StatusCode> {
-    crate::handlers::channels::check_package_ownership(&state, &user, &package).await?;
+    if !user.has_scope("publish") && !user.has_scope("channel:manage") {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    if !crate::handlers::channels::is_package_owner(&state, &user, &package).await? {
+        return Err(StatusCode::FORBIDDEN);
+    }
 
     let rows: Vec<(i64, String, String, chrono::NaiveDateTime)> = sqlx::query_as(
         "SELECT id, url, events, created_at FROM webhooks WHERE package_id = $1 ORDER BY created_at DESC"
@@ -1527,10 +1680,15 @@ pub async fn create_package_webhook_handler(
     package: String,
     Json(payload): Json<crate::models::CreateWebhookRequest>,
 ) -> Result<Response, StatusCode> {
-    crate::handlers::channels::check_package_ownership(&state, &user, &package).await?;
+    if !user.has_scope("publish") && !user.has_scope("channel:manage") {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    if !crate::handlers::channels::is_package_owner(&state, &user, &package).await? {
+        return Err(StatusCode::FORBIDDEN);
+    }
 
     let url = payload.url.trim().to_string();
-    if !url.starts_with("https://") && !url.starts_with("http://") {
+    if crate::utils::validate_webhook_url(&url).await.is_err() {
         return Err(StatusCode::BAD_REQUEST);
     }
 
@@ -1575,7 +1733,12 @@ pub async fn delete_package_webhook_handler(
     package: String,
     webhook_id: i64,
 ) -> Result<Response, StatusCode> {
-    crate::handlers::channels::check_package_ownership(&state, &user, &package).await?;
+    if !user.has_scope("publish") && !user.has_scope("channel:manage") {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    if !crate::handlers::channels::is_package_owner(&state, &user, &package).await? {
+        return Err(StatusCode::FORBIDDEN);
+    }
 
     let res = sqlx::query("DELETE FROM webhooks WHERE id = $1 AND package_id = $2")
         .bind(webhook_id)

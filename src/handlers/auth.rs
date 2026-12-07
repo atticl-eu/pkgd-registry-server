@@ -87,17 +87,24 @@ pub async fn register_handler(
             let user_id: i64 = row.get(0);
             tracing::info!("New user registered: {}", payload.username);
             
-            // Auto-login after registration
+            // Auto-login after registration (store SHA-256 hash only)
             let token: String = rand::thread_rng()
                 .sample_iter(&Alphanumeric)
                 .take(32)
                 .map(char::from)
                 .collect();
+            let token_id = crate::utils::generate_token_id();
+            let token_prefix = token[..8].to_string();
+            let token_hash = crate::utils::hash_token(&token);
 
-            let _ = sqlx::query("INSERT INTO api_tokens (token, user_id, name) VALUES ($1, $2, $3)")
-                .bind(&token)
+            let _ = sqlx::query(
+                "INSERT INTO api_tokens (id, user_id, name, token_prefix, token_hash) VALUES ($1, $2, $3, $4, $5)"
+            )
+                .bind(&token_id)
                 .bind(user_id)
                 .bind("Initial Session Token")
+                .bind(&token_prefix)
+                .bind(&token_hash)
                 .execute(&state.db)
                 .await;
 
@@ -108,11 +115,10 @@ pub async fn register_handler(
         }
         Err(e) => {
             tracing::error!("Registration database error: {}", e);
-            if let Some(db_err) = e.as_database_error() {
-                if db_err.is_unique_violation() {
+            if let Some(db_err) = e.as_database_error()
+                && db_err.is_unique_violation() {
                     return (StatusCode::CONFLICT, "Username is already taken.").into_response();
                 }
-            }
             (StatusCode::INTERNAL_SERVER_ERROR, "Registration failed due to a server database error.").into_response()
         }
     }
@@ -160,11 +166,18 @@ pub async fn login_handler(
         .take(32)
         .map(char::from)
         .collect();
+    let token_id = crate::utils::generate_token_id();
+    let token_prefix = token[..8].to_string();
+    let token_hash = crate::utils::hash_token(&token);
 
-    sqlx::query("INSERT INTO api_tokens (token, user_id, name) VALUES ($1, $2, $3)")
-        .bind(&token)
+    sqlx::query(
+        "INSERT INTO api_tokens (id, user_id, name, token_prefix, token_hash) VALUES ($1, $2, $3, $4, $5)"
+    )
+        .bind(&token_id)
         .bind(user_id)
         .bind("Web Session")
+        .bind(&token_prefix)
+        .bind(&token_hash)
         .execute(&state.db)
         .await
         .map_err(|e| {
@@ -183,14 +196,37 @@ pub async fn logout_handler(
     State(state): State<Arc<AppState>>,
     user: AuthenticatedUser,
 ) -> Result<impl IntoResponse, StatusCode> {
-    sqlx::query("DELETE FROM api_tokens WHERE token = $1")
-        .bind(&user.token)
-        .execute(&state.db)
-        .await
-        .map_err(|e| {
-            tracing::error!("Logout database error: {}", e);
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
+    if user.token.starts_with("pkgd_pat_") {
+        let token_hash = crate::utils::hash_token(&user.token);
+        sqlx::query("DELETE FROM personal_access_tokens WHERE token_hash = $1")
+            .bind(&token_hash)
+            .execute(&state.db)
+            .await
+            .map_err(|e| {
+                tracing::error!("Logout database error (PAT): {}", e);
+                StatusCode::INTERNAL_SERVER_ERROR
+            })?;
+    } else if user.token.starts_with("pkgd_org_") {
+        let token_hash = crate::utils::hash_token(&user.token);
+        sqlx::query("DELETE FROM organization_tokens WHERE token_hash = $1")
+            .bind(&token_hash)
+            .execute(&state.db)
+            .await
+            .map_err(|e| {
+                tracing::error!("Logout database error (Org token): {}", e);
+                StatusCode::INTERNAL_SERVER_ERROR
+            })?;
+    } else {
+        let token_hash = crate::utils::hash_token(&user.token);
+        sqlx::query("DELETE FROM api_tokens WHERE token_hash = $1")
+            .bind(&token_hash)
+            .execute(&state.db)
+            .await
+            .map_err(|e| {
+                tracing::error!("Logout database error: {}", e);
+                StatusCode::INTERNAL_SERVER_ERROR
+            })?;
+    }
 
     tracing::info!("User {} logged out.", user.username);
     Ok((StatusCode::OK, "Logged out successfully."))
@@ -200,6 +236,7 @@ pub async fn get_profile_handler(
     State(state): State<Arc<AppState>>,
     user: AuthenticatedUser,
 ) -> Result<Json<ProfileEditResponse>, StatusCode> {
+    #[allow(clippy::type_complexity)]
     let row: (String, String, Option<String>, Option<String>, Option<String>, Option<String>, bool, bool) = sqlx::query_as(
         "SELECT bio, tier, avatar_url, github_url, twitter_url, website_url, is_verified, is_suspended FROM users WHERE id = $1"
     )
@@ -353,6 +390,10 @@ pub async fn update_password_handler(
         return Err(StatusCode::UNAUTHORIZED);
     }
 
+    if payload.new_password.len() < 8 || payload.new_password.len() > 128 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+
     let salt = SaltString::generate(&mut OsRng);
     let new_hash = Argon2::default()
         .hash_password(payload.new_password.as_bytes(), &salt)
@@ -379,7 +420,12 @@ pub async fn list_tokens_handler(
     State(state): State<Arc<AppState>>,
     user: AuthenticatedUser,
 ) -> Result<Json<Vec<TokenDisplay>>, StatusCode> {
-    let tokens: Vec<TokenDisplay> = sqlx::query_as("SELECT token, name, created_at FROM api_tokens WHERE user_id = $1 ORDER BY created_at DESC")
+    let tokens: Vec<TokenDisplay> = sqlx::query_as(
+        "SELECT id, token_prefix || '...' AS token, token_prefix, name, created_at
+         FROM api_tokens
+         WHERE user_id = $1
+         ORDER BY created_at DESC"
+    )
         .bind(user.id)
         .fetch_all(&state.db)
         .await
@@ -401,13 +447,22 @@ pub async fn create_token_handler(
         .take(32)
         .map(char::from)
         .collect();
+    let token_id = crate::utils::generate_token_id();
+    let token_prefix = token[..8].to_string();
+    let token_hash = crate::utils::hash_token(&token);
     
     let name = if payload.name.trim().is_empty() { "New Token".to_string() } else { payload.name };
     
-    let row: (String, String, chrono::NaiveDateTime) = sqlx::query_as("INSERT INTO api_tokens (token, user_id, name) VALUES ($1, $2, $3) RETURNING token, name, created_at")
-        .bind(&token)
+    let row: (String, String, String, chrono::NaiveDateTime) = sqlx::query_as(
+        "INSERT INTO api_tokens (id, user_id, name, token_prefix, token_hash)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id, token_prefix, name, created_at"
+    )
+        .bind(&token_id)
         .bind(user.id)
         .bind(name)
+        .bind(&token_prefix)
+        .bind(&token_hash)
         .fetch_one(&state.db)
         .await
         .map_err(|e| {
@@ -416,9 +471,11 @@ pub async fn create_token_handler(
         })?;
 
     Ok(Json(TokenDisplay {
-        token: row.0,
-        name: row.1,
-        created_at: row.2,
+        id: row.0,
+        token,
+        token_prefix: row.1,
+        name: row.2,
+        created_at: row.3,
     }))
 }
 
@@ -427,8 +484,12 @@ pub async fn revoke_token_handler(
     user: AuthenticatedUser,
     Path(token): Path<String>,
 ) -> Result<impl IntoResponse, StatusCode> {
-    let result = sqlx::query("DELETE FROM api_tokens WHERE token = $1 AND user_id = $2")
+    let token_hash = crate::utils::hash_token(&token);
+    let result = sqlx::query(
+        "DELETE FROM api_tokens WHERE (id = $1 OR token_hash = $2) AND user_id = $3"
+    )
         .bind(&token)
+        .bind(&token_hash)
         .bind(user.id)
         .execute(&state.db)
         .await
@@ -506,7 +567,7 @@ pub async fn create_v1_token_handler(
     let token_prefix = raw_token[..13].to_string(); // e.g. "pkgd_pat_a1b2"
     let token_hash = crate::utils::hash_token(&raw_token);
 
-    let id = format!("{:x}", md5::compute(format!("{}:{}", user.id, random_str)));
+    let id = crate::utils::generate_token_id();
 
     let valid_scopes = if payload.scopes.is_empty() {
         vec!["publish".to_string()]
@@ -587,9 +648,10 @@ pub async fn regenerate_token_handler(
     State(state): State<Arc<AppState>>,
     user: AuthenticatedUser,
 ) -> Result<Json<AuthResponse>, StatusCode> {
-    // Delete current token
-    sqlx::query("DELETE FROM api_tokens WHERE token = $1")
-        .bind(&user.token)
+    // Delete current token by hash
+    let current_hash = crate::utils::hash_token(&user.token);
+    sqlx::query("DELETE FROM api_tokens WHERE token_hash = $1")
+        .bind(&current_hash)
         .execute(&state.db)
         .await
         .map_err(|e| {
@@ -597,16 +659,24 @@ pub async fn regenerate_token_handler(
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
 
-    // Generate new token
+    // Generate new token and store SHA-256 hash only
     let token: String = rand::thread_rng()
         .sample_iter(&Alphanumeric)
         .take(32)
         .map(char::from)
         .collect();
+    let token_id = crate::utils::generate_token_id();
+    let token_prefix = token[..8].to_string();
+    let token_hash = crate::utils::hash_token(&token);
 
-    sqlx::query("INSERT INTO api_tokens (token, user_id) VALUES ($1, $2)")
-        .bind(&token)
+    sqlx::query(
+        "INSERT INTO api_tokens (id, user_id, name, token_prefix, token_hash) VALUES ($1, $2, $3, $4, $5)"
+    )
+        .bind(&token_id)
         .bind(user.id)
+        .bind("Regenerated Token")
+        .bind(&token_prefix)
+        .bind(&token_hash)
         .execute(&state.db)
         .await
         .map_err(|e| {

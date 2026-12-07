@@ -109,7 +109,9 @@ pub struct CreateTokenRequest {
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct TokenDisplay {
+    pub id: String,
     pub token: String,
+    pub token_prefix: String,
     pub name: String,
     pub created_at: chrono::NaiveDateTime,
 }

@@ -13,7 +13,26 @@ pub struct AppState {
     pub tera: Tera,
     pub package_index: RwLock<HashMap<String, PackageManifest>>,
     pub file_map: RwLock<HashMap<String, String>>,
+    pub package_locks: RwLock<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     pub db: PgPool,
+}
+
+impl AppState {
+    pub async fn lock_package(&self, package_name: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let key = package_name.to_lowercase();
+        {
+            let locks = self.package_locks.read().await;
+            if let Some(lock) = locks.get(&key) {
+                return Arc::clone(lock);
+            }
+        }
+        let mut locks = self.package_locks.write().await;
+        Arc::clone(
+            locks
+                .entry(key)
+                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+        )
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -103,12 +122,11 @@ impl FromRequestParts<Arc<AppState>> for AuthenticatedUser {
                 return Err(StatusCode::FORBIDDEN);
             }
 
-            if let Some(exp) = expires_at {
-                if exp < chrono::Utc::now().naive_utc() {
+            if let Some(exp) = expires_at
+                && exp < chrono::Utc::now().naive_utc() {
                     tracing::warn!("Expired PAT used by user '{}'", username);
                     return Err(StatusCode::UNAUTHORIZED);
                 }
-            }
 
             // Update last_used_at
             let db_clone = state.db.clone();
@@ -152,12 +170,11 @@ impl FromRequestParts<Arc<AppState>> for AuthenticatedUser {
             let (token_id, org_id, org_name, scopes_str, expires_at) = 
                 org_token_opt.ok_or(StatusCode::UNAUTHORIZED)?;
 
-            if let Some(exp) = expires_at {
-                if exp < chrono::Utc::now().naive_utc() {
+            if let Some(exp) = expires_at
+                && exp < chrono::Utc::now().naive_utc() {
                     tracing::warn!("Expired Org token used for org '{}'", org_name);
                     return Err(StatusCode::UNAUTHORIZED);
                 }
-            }
 
             let db_clone = state.db.clone();
             tokio::spawn(async move {
@@ -181,13 +198,14 @@ impl FromRequestParts<Arc<AppState>> for AuthenticatedUser {
                 org_id: Some(org_id),
             })
         } else {
-            let user_opt = sqlx::query_as::<_, (i64, String, String, String, String, bool)>(
-                "SELECT users.id, users.username, users.role, users.badges, users.tier, users.is_suspended
+            let token_hash = crate::utils::hash_token(&token);
+            let user_opt = sqlx::query_as::<_, (i64, String, String, String, String, bool, Option<chrono::NaiveDateTime>)>(
+                "SELECT users.id, users.username, users.role, users.badges, users.tier, users.is_suspended, api_tokens.expires_at
                  FROM api_tokens
                  JOIN users ON users.id = api_tokens.user_id
-                 WHERE api_tokens.token = $1"
+                 WHERE api_tokens.token_hash = $1"
             )
-            .bind(&token)
+            .bind(&token_hash)
             .fetch_optional(&state.db)
             .await
             .map_err(|e| {
@@ -195,11 +213,19 @@ impl FromRequestParts<Arc<AppState>> for AuthenticatedUser {
                 StatusCode::INTERNAL_SERVER_ERROR
             })?;
 
-            let (id, username, role, badges_str, tier, is_suspended) = user_opt.ok_or(StatusCode::UNAUTHORIZED)?;
+            let (id, username, role, badges_str, tier, is_suspended, expires_at) =
+                user_opt.ok_or(StatusCode::UNAUTHORIZED)?;
 
             if is_suspended {
                 tracing::warn!("Suspended user '{}' attempted access with session token", username);
                 return Err(StatusCode::FORBIDDEN);
+            }
+
+            if let Some(exp) = expires_at
+                && exp < chrono::Utc::now().naive_utc()
+            {
+                tracing::warn!("Expired session token used by user '{}'", username);
+                return Err(StatusCode::UNAUTHORIZED);
             }
 
             let badges = crate::utils::parse_json_strings(&badges_str);

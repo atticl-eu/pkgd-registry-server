@@ -1,8 +1,53 @@
 use axum::{
     http::StatusCode,
     response::{Html, IntoResponse, Response},
+    Json,
 };
 use tracing::error;
+
+#[allow(dead_code)]
+pub enum ApiError {
+    NotFound(String),
+    Unauthorized(String),
+    Forbidden(String),
+    BadRequest(String),
+    InternalError(String),
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, message) = match &self {
+            ApiError::NotFound(msg) => (StatusCode::NOT_FOUND, msg.clone()),
+            ApiError::Unauthorized(msg) => (StatusCode::UNAUTHORIZED, msg.clone()),
+            ApiError::Forbidden(msg) => (StatusCode::FORBIDDEN, msg.clone()),
+            ApiError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg.clone()),
+            ApiError::InternalError(err) => {
+                error!("API Server Error: {}", err);
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Internal server error".to_string(),
+                )
+            }
+        };
+
+        (status, Json(serde_json::json!({ "error": message }))).into_response()
+    }
+}
+
+impl From<std::io::Error> for ApiError {
+    fn from(err: std::io::Error) -> Self {
+        match err.kind() {
+            std::io::ErrorKind::NotFound => ApiError::NotFound("Resource not found.".to_string()),
+            _ => ApiError::InternalError(err.to_string()),
+        }
+    }
+}
+
+impl From<serde_json::Error> for ApiError {
+    fn from(err: serde_json::Error) -> Self {
+        ApiError::InternalError(format!("Failed to parse JSON: {}", err))
+    }
+}
 
 #[allow(dead_code)]
 pub enum AppError {
@@ -54,25 +99,81 @@ impl IntoResponse for AppError {
 
         let body = format!(
             r#"<!DOCTYPE html>
-            <html lang="en">
-            <head>
-                <meta charset="UTF-8">
-                <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                <meta name="robots" content="noindex, nofollow">
-                <title>{} | pkgd Registry</title>
-                <style>
-                    body {{ font-family: 'Poppins', sans-serif; background: #000; color: #fff; text-align: center; padding-top: 100px; }}
-                    h1 {{ color: #8F5BFD; font-size: 3rem; margin-bottom: 10px; }}
-                    a {{ color: #8F5BFD; text-decoration: none; }}
-                </style>
-            </head>
-            <body>
-                <h1>{}</h1>
-                <p style="color: #A0A0A0;">{}</p>
-                <p><a href="/">← Back to search</a></p>
-            </body>
-            </html>"#,
-            safe_title, safe_title, safe_message
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>{title} | pkgd Registry</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        :root {{
+            --atticl-purple: #8F5BFD;
+            --atticl-black: #000000;
+            --atticl-gray: #121212;
+            --atticl-border: #333333;
+            --atticl-white: #FFFFFF;
+            --atticl-text-muted: #A0A0A0;
+        }}
+        * {{ box-sizing: border-box; }}
+        body {{
+            font-family: 'Poppins', sans-serif;
+            background: var(--atticl-black);
+            color: var(--atticl-white);
+            margin: 0 auto;
+            max-width: 800px;
+            padding: 20px;
+            -webkit-font-smoothing: antialiased;
+        }}
+        nav {{
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 16px 0 24px 0;
+            border-bottom: 1px solid var(--atticl-border);
+            margin-bottom: 48px;
+        }}
+        .logo {{
+            font-size: 1.35rem;
+            font-weight: 600;
+            color: var(--atticl-purple);
+            text-decoration: none;
+        }}
+        .card {{
+            background: var(--atticl-gray);
+            border: 1px solid var(--atticl-border);
+            border-radius: 10px;
+            padding: 48px 32px;
+            text-align: center;
+        }}
+        h1 {{ color: var(--atticl-purple); font-size: 2.4rem; margin: 0 0 12px 0; }}
+        p.msg {{ color: var(--atticl-text-muted); margin: 0 0 28px 0; line-height: 1.6; }}
+        .btn {{
+            display: inline-block;
+            background: var(--atticl-purple);
+            color: var(--atticl-white);
+            text-decoration: none;
+            font-weight: 600;
+            padding: 10px 20px;
+            border-radius: 6px;
+        }}
+        .btn:hover {{ opacity: 0.9; }}
+        a:focus-visible {{ outline: 2px solid var(--atticl-purple); outline-offset: 2px; border-radius: 4px; }}
+    </style>
+</head>
+<body>
+    <nav>
+        <a href="/" class="logo">pkgd Registry</a>
+    </nav>
+    <main class="card" role="alert">
+        <h1>{title}</h1>
+        <p class="msg">{message}</p>
+        <a href="/" class="btn">&larr; Back to Registry</a>
+    </main>
+</body>
+</html>"#,
+            title = safe_title,
+            message = safe_message
         );
 
         (status, Html(body)).into_response()

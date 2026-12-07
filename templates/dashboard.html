@@ -21,6 +21,7 @@
             --warning: #F59E0B;
         }
         * { box-sizing: border-box; }
+        a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--atticl-purple); outline-offset: 2px; }
         .material-symbols-rounded { font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20; vertical-align: middle; line-height: 1; user-select: none; }
         .material-symbols-rounded.filled { font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 20; }
         
@@ -32,7 +33,7 @@
         .nav-links a { color: var(--atticl-white); text-decoration: none; font-weight: 600; font-size: 0.92rem; display: inline-flex; align-items: center; gap: 6px; transition: color 0.2s; }
         .nav-links a:hover { color: var(--atticl-purple); }
 
-        .metrics-bar { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--atticl-black); border: 1px solid var(--atticl-border); border-radius: 6px; margin-bottom: 24px; overflow: hidden; }
+        .metrics-bar { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--atticl-black); border: 1px solid var(--atticl-border); border-radius: 6px; margin-bottom: 24px; overflow: hidden; }
         .metric-item { padding: 14px 18px; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
         .metric-item + .metric-item { border-left: 1px solid var(--atticl-border); }
         .metric-label { font-size: 0.78rem; color: var(--atticl-text-muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
@@ -44,8 +45,8 @@
         h1 .material-symbols-rounded { color: var(--atticl-purple); font-size: 28px; }
         .subtitle { color: var(--atticl-text-muted); margin: 4px 0 0 0; font-size: 0.92rem; }
 
-        .tabs { display: flex; gap: 8px; margin-bottom: 24px; border-bottom: 1px solid var(--atticl-border); }
-        .tab { padding: 10px 18px; cursor: pointer; color: var(--atticl-text-muted); font-weight: 600; font-size: 0.92rem; display: inline-flex; align-items: center; gap: 8px; border-bottom: 2px solid transparent; margin-bottom: -1px; transition: all 0.2s; }
+        .tabs { display: flex; gap: 8px; margin-bottom: 24px; border-bottom: 1px solid var(--atticl-border); flex-wrap: wrap; }
+        .tab { background: none; border: none; border-bottom: 2px solid transparent; padding: 10px 18px; cursor: pointer; color: var(--atticl-text-muted); font-family: inherit; font-weight: 600; font-size: 0.92rem; display: inline-flex; align-items: center; gap: 8px; margin-bottom: -1px; transition: all 0.2s; }
         .tab:hover { color: var(--atticl-white); }
         .tab.active { color: var(--atticl-purple); border-bottom-color: var(--atticl-purple); }
         .tab-count { background: rgba(255,255,255,0.08); color: var(--atticl-text-muted); font-size: 0.75rem; padding: 1px 7px; border-radius: 999px; }
@@ -53,7 +54,8 @@
 
         .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 16px; flex-wrap: wrap; }
         .search-container { position: relative; flex-grow: 1; max-width: 420px; }
-        .search-container input { width: 100%; background: var(--atticl-black); border: 1px solid var(--atticl-border); padding: 10px 14px 10px 40px; border-radius: 6px; color: var(--atticl-white); font-family: inherit; font-size: 0.92rem; outline: none; transition: border-color 0.2s; }
+        .search-container input { width: 100%; background: var(--atticl-black); border: 1px solid var(--atticl-border); padding: 10px 14px 10px 40px; border-radius: 6px; color: var(--atticl-white); font-family: inherit; font-size: 0.92rem; transition: border-color 0.2s; }
+        .search-container input::placeholder { color: #949494; }
         .search-container input:focus { border-color: var(--atticl-purple); }
         .search-container .material-symbols-rounded { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--atticl-text-muted); pointer-events: none; }
 
@@ -80,14 +82,14 @@
 
         .badges-cell { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; max-width: 240px; }
         .badge-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 9999px; font-size: 0.7rem; font-weight: 600; text-transform: capitalize; }
-        .badge-official { background: #8b5cf6; color: #ffffff; }
-        .badge-verified { background: #3b82f6; color: #ffffff; }
-        .badge-partner { background: #10b981; color: #ffffff; }
+        .badge-official { background: #6d28d9; color: #ffffff; }
+        .badge-verified { background: #1d4ed8; color: #ffffff; }
+        .badge-partner { background: #10b981; color: #000000; }
         .badge-vendor { background: #f59e0b; color: #000000; }
-        .badge-audited { background: #14b8a6; color: #ffffff; }
+        .badge-audited { background: #14b8a6; color: #000000; }
         .badge-contributor { background: #06b6d4; color: #000000; }
-        .badge-supporter { background: #ec4899; color: #ffffff; }
-        .badge-beta_tester, .badge-beta-tester { background: #f97316; color: #ffffff; }
+        .badge-supporter { background: #f472b6; color: #000000; }
+        .badge-beta_tester, .badge-beta-tester { background: #fb923c; color: #000000; }
 
         .badge-add-btn { background: var(--atticl-black); border: 1px dashed var(--atticl-border); color: var(--atticl-text-muted); padding: 2px 8px; border-radius: 999px; font-size: 0.72rem; cursor: pointer; display: inline-flex; align-items: center; gap: 3px; font-family: inherit; transition: all 0.15s; }
         .badge-add-btn:hover { border-color: var(--atticl-purple); color: var(--atticl-purple); }
@@ -103,7 +105,7 @@
         .btn-primary { background: var(--atticl-purple); border-color: var(--atticl-purple); color: var(--atticl-white); }
         .btn-primary:hover { opacity: 0.9; color: var(--atticl-white); }
 
-        select { background: var(--atticl-black); color: var(--atticl-white); border: 1px solid var(--atticl-border); padding: 6px 10px; border-radius: 6px; font-family: inherit; font-size: 0.85rem; outline: none; cursor: pointer; }
+        select { background: var(--atticl-black); color: var(--atticl-white); border: 1px solid var(--atticl-border); padding: 6px 10px; border-radius: 6px; font-family: inherit; font-size: 0.85rem; cursor: pointer; }
         select:focus { border-color: var(--atticl-purple); }
 
         .pagination { display: flex; justify-content: space-between; align-items: center; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--atticl-border); flex-wrap: wrap; gap: 12px; }
@@ -143,8 +145,6 @@
             .toolbar-right { justify-content: space-between; }
         }
     </style>
-    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-8351743174057100"
-     crossorigin="anonymous"></script>
 </head>
 <body>
 
@@ -176,31 +176,35 @@
                 <span class="metric-value" id="stat-users">—</span>
             </div>
             <div class="metric-item">
+                <span class="metric-label">Organizations</span>
+                <span class="metric-value" id="stat-orgs">—</span>
+            </div>
+            <div class="metric-item">
                 <span class="metric-label">Operator</span>
                 <span class="metric-value" id="stat-admin" style="color: var(--atticl-purple);">Staff</span>
             </div>
         </div>
 
-        <div class="tabs">
-            <div class="tab active" data-tab="packages" onclick="switchTab('packages', this)">
-                <span class="material-symbols-rounded" style="font-size: 19px;">deployed_code</span>
+        <div class="tabs" role="tablist" aria-label="Dashboard sections">
+            <button type="button" class="tab active" role="tab" data-tab="packages" aria-selected="true" aria-controls="packages-section" onclick="switchTab('packages', this)">
+                <span class="material-symbols-rounded" style="font-size: 19px;" aria-hidden="true">deployed_code</span>
                 Packages
                 <span class="tab-count" id="tab-count-packages">0</span>
-            </div>
-            <div class="tab" data-tab="users" onclick="switchTab('users', this)">
-                <span class="material-symbols-rounded" style="font-size: 19px;">group</span>
+            </button>
+            <button type="button" class="tab" role="tab" data-tab="users" aria-selected="false" aria-controls="users-section" onclick="switchTab('users', this)">
+                <span class="material-symbols-rounded" style="font-size: 19px;" aria-hidden="true">group</span>
                 Users
                 <span class="tab-count" id="tab-count-users">0</span>
-            </div>
-            <div class="tab" data-tab="orgs" onclick="switchTab('orgs', this)">
-                <span class="material-symbols-rounded" style="font-size: 19px;">corporate_fare</span>
+            </button>
+            <button type="button" class="tab" role="tab" data-tab="orgs" aria-selected="false" aria-controls="orgs-section" onclick="switchTab('orgs', this)">
+                <span class="material-symbols-rounded" style="font-size: 19px;" aria-hidden="true">corporate_fare</span>
                 Organizations
                 <span class="tab-count" id="tab-count-orgs">0</span>
-            </div>
-            <div class="tab" data-tab="audits" onclick="switchTab('audits', this)">
-                <span class="material-symbols-rounded" style="font-size: 19px;">history</span>
+            </button>
+            <button type="button" class="tab" role="tab" data-tab="audits" aria-selected="false" aria-controls="audits-section" onclick="switchTab('audits', this)">
+                <span class="material-symbols-rounded" style="font-size: 19px;" aria-hidden="true">history</span>
                 Audit Log
-            </div>
+            </button>
         </div>
 
         <div id="packages-section">
@@ -390,23 +394,23 @@
     </div>
 
     <!-- Badge Management Modal -->
-    <div id="badge-modal" class="modal-backdrop hidden" onclick="if(event.target === this) closeBadgeModal()">
+    <div id="badge-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="badge-modal-title" onclick="if(event.target === this) closeBadgeModal()">
         <div class="modal">
             <div class="modal-header">
-                <h3 class="modal-title">
-                    <span class="material-symbols-rounded" style="color: var(--atticl-purple);">workspace_premium</span>
+                <h3 class="modal-title" id="badge-modal-title">
+                    <span class="material-symbols-rounded" style="color: var(--atticl-purple);" aria-hidden="true">workspace_premium</span>
                     Manage Badges: <span id="modal-username" style="color: var(--atticl-purple);"></span>
                 </h3>
-                <button class="btn" onclick="closeBadgeModal()" style="padding: 4px 8px;">
-                    <span class="material-symbols-rounded" style="font-size: 18px;">close</span>
+                <button type="button" class="btn" onclick="closeBadgeModal()" aria-label="Close modal" style="padding: 4px 8px;">
+                    <span class="material-symbols-rounded" style="font-size: 18px;" aria-hidden="true">close</span>
                 </button>
             </div>
             <p style="color: var(--atticl-text-muted); font-size: 0.85rem; margin: 0;">Select badges to assign to this user.</p>
             <div class="badge-grid" id="modal-badge-grid"></div>
             <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px;">
-                <button class="btn" onclick="closeBadgeModal()">Cancel</button>
-                <button class="btn btn-primary" onclick="saveModalBadges()">
-                    <span class="material-symbols-rounded" style="font-size: 18px;">save</span> Save Badges
+                <button type="button" class="btn" onclick="closeBadgeModal()">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="saveModalBadges()">
+                    <span class="material-symbols-rounded" style="font-size: 18px;" aria-hidden="true">save</span> Save Badges
                 </button>
             </div>
         </div>
@@ -457,10 +461,46 @@
             }, 3000);
         }
 
+        // Auth guard for staff dashboard
+        if (!localStorage.getItem('pkgd_token')) {
+            window.location.replace('/login');
+        }
+
+        // Escape key dismissal for badge modal
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                const modal = document.getElementById('badge-modal');
+                if (modal && !modal.classList.contains('hidden')) {
+                    closeBadgeModal();
+                }
+            }
+        });
+
+        // Arrow-key navigation for ARIA tablist
+        const dashTabs = [...document.querySelectorAll('.tab[role="tab"]')];
+        dashTabs.forEach((btn, idx) => {
+            btn.addEventListener('keydown', (e) => {
+                if (e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    const next = dashTabs[(idx + 1) % dashTabs.length];
+                    next.focus();
+                    switchTab(next.dataset.tab, next);
+                } else if (e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    const prev = dashTabs[(idx - 1 + dashTabs.length) % dashTabs.length];
+                    prev.focus();
+                    switchTab(prev.dataset.tab, prev);
+                }
+            });
+        });
+
         function switchTab(tab, el) {
             state.currentTab = tab;
-            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-            if (el) el.classList.add('active');
+            document.querySelectorAll('.tab').forEach(t => {
+                const active = t === el || t.dataset.tab === tab;
+                t.classList.toggle('active', active);
+                t.setAttribute('aria-selected', active ? 'true' : 'false');
+            });
 
             ['packages', 'users', 'orgs', 'audits'].forEach(t => {
                 document.getElementById(`${t}-section`).classList.toggle('hidden', t !== tab);
@@ -997,7 +1037,16 @@
             for (const org of orgs) {
                 const tr = document.createElement('tr');
                 const tdName = document.createElement('td');
-                tdName.innerHTML = `<a href="/orgs/${encodeURIComponent(org.name)}" class="entity-link">@${org.name}</a> <span style="color:var(--atticl-text-muted);font-size:0.85rem;">(${org.display_name})</span>`;
+                const orgLink = document.createElement('a');
+                orgLink.href = `/orgs/${encodeURIComponent(org.name)}`;
+                orgLink.className = 'entity-link';
+                orgLink.textContent = `@${org.name}`;
+                const orgDisp = document.createElement('span');
+                orgDisp.style.color = 'var(--atticl-text-muted)';
+                orgDisp.style.fontSize = '0.85rem';
+                orgDisp.textContent = ` (${org.display_name})`;
+                tdName.appendChild(orgLink);
+                tdName.appendChild(orgDisp);
                 tr.appendChild(tdName);
 
                 const tdMembers = document.createElement('td');
@@ -1088,13 +1137,41 @@
             for (const log of logs) {
                 const tr = document.createElement('tr');
                 const timeStr = (log.created_at || '').replace('T', ' ').slice(0, 19);
-                tr.innerHTML = `
-                    <td style="color:var(--atticl-text-muted);font-family:monospace;font-size:0.8rem;">${timeStr}</td>
-                    <td style="font-weight:600;">${log.actor_name}</td>
-                    <td><span class="status-pill" style="background:rgba(143,91,253,0.12);color:var(--atticl-purple);border:1px solid rgba(143,91,253,0.25);">${log.action}</span></td>
-                    <td style="font-family:monospace;font-size:0.85rem;">${log.target_id}</td>
-                    <td style="color:var(--atticl-text-muted);font-size:0.85rem;">${log.details || '—'}</td>
-                `;
+
+                const tdTime = document.createElement('td');
+                tdTime.style.color = 'var(--atticl-text-muted)';
+                tdTime.style.fontFamily = 'monospace';
+                tdTime.style.fontSize = '0.8rem';
+                tdTime.textContent = timeStr;
+
+                const tdActor = document.createElement('td');
+                tdActor.style.fontWeight = '600';
+                tdActor.textContent = log.actor_name || '';
+
+                const tdAction = document.createElement('td');
+                const actionPill = document.createElement('span');
+                actionPill.className = 'status-pill';
+                actionPill.style.background = 'rgba(143,91,253,0.12)';
+                actionPill.style.color = 'var(--atticl-purple)';
+                actionPill.style.border = '1px solid rgba(143,91,253,0.25)';
+                actionPill.textContent = log.action || '';
+                tdAction.appendChild(actionPill);
+
+                const tdTarget = document.createElement('td');
+                tdTarget.style.fontFamily = 'monospace';
+                tdTarget.style.fontSize = '0.85rem';
+                tdTarget.textContent = log.target_id || '';
+
+                const tdDetails = document.createElement('td');
+                tdDetails.style.color = 'var(--atticl-text-muted)';
+                tdDetails.style.fontSize = '0.85rem';
+                tdDetails.textContent = log.details || '—';
+
+                tr.appendChild(tdTime);
+                tr.appendChild(tdActor);
+                tr.appendChild(tdAction);
+                tr.appendChild(tdTarget);
+                tr.appendChild(tdDetails);
                 list.appendChild(tr);
             }
         }
@@ -1116,6 +1193,7 @@
                 }
                 if (oRes.ok) {
                     const data = await oRes.json();
+                    document.getElementById('stat-orgs').textContent = data.total;
                     document.getElementById('tab-count-orgs').textContent = data.total;
                 }
             } catch (_) {}

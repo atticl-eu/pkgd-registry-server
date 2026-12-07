@@ -270,3 +270,93 @@ fn test_tera_error_preserves_source_chain() {
         _ => panic!("Expected AppError::InternalError"),
     }
 }
+
+#[test]
+fn test_templates_prevent_dom_xss_and_unsafe_interpolations() {
+    let profile_edit = std::fs::read_to_string("templates/profile_edit.html").unwrap();
+    assert!(!profile_edit.contains("row.innerHTML"), "profile_edit.html must not use row.innerHTML");
+    assert!(!profile_edit.contains("div.innerHTML"), "profile_edit.html must not use div.innerHTML");
+    assert!(!profile_edit.contains("execCommand('copy')"), "profile_edit.html must not use deprecated execCommand");
+    assert!(profile_edit.contains("navigator.clipboard.writeText"), "profile_edit.html must use Clipboard API");
+    assert!(profile_edit.contains(".hidden { display: none !important; }"), "profile_edit.html must define .hidden");
+
+    let dashboard = std::fs::read_to_string("templates/dashboard.html").unwrap();
+    assert!(!dashboard.contains("tdName.innerHTML"), "dashboard.html must not use tdName.innerHTML");
+    assert!(!dashboard.contains("tr.innerHTML"), "dashboard.html must not use tr.innerHTML");
+
+    let package = std::fs::read_to_string("templates/package.html").unwrap();
+    assert!(!package.contains("'{{ manifest.name | safe }}'"), "package.html must use json_encode | safe");
+    assert!(package.contains("manifest.name | json_encode | safe"));
+    assert!(package.contains("replace(/\"/g, '&quot;')"), "README esc() must escape double quotes");
+    assert!(package.contains("new URL("), "README link renderer must validate URLs");
+
+    let profile = std::fs::read_to_string("templates/profile.html").unwrap();
+    assert!(profile.contains("username | json_encode | safe"));
+    assert!(!profile.contains("target=\"_blank\">"), "All target=_blank links must include rel=noopener noreferrer");
+
+    let login = std::fs::read_to_string("templates/login.html").unwrap();
+    assert!(login.contains("encodeURIComponent(username)"));
+
+    // All logout flows must revoke server tokens via POST /api/logout
+    for tmpl in ["templates/index.html", "templates/package.html", "templates/profile.html"] {
+        let content = std::fs::read_to_string(tmpl).unwrap();
+        assert!(
+            content.contains("fetch('/api/logout'"),
+            "{} must call POST /api/logout on logout",
+            tmpl
+        );
+    }
+
+    // Auth, settings, and staff dashboard must not load third-party AdSense scripts
+    for tmpl in [
+        "templates/login.html",
+        "templates/register.html",
+        "templates/profile_edit.html",
+        "templates/dashboard.html",
+    ] {
+        let content = std::fs::read_to_string(tmpl).unwrap();
+        assert!(
+            !content.contains("pagead2.googlesyndication.com"),
+            "{} must not include AdSense script",
+            tmpl
+        );
+    }
+}
+
+#[test]
+fn test_templates_accessibility_and_focus_rings() {
+    for tmpl in [
+        "templates/index.html",
+        "templates/package.html",
+        "templates/profile.html",
+        "templates/profile_edit.html",
+        "templates/dashboard.html",
+        "templates/login.html",
+        "templates/register.html",
+        "templates/tos.html",
+        "templates/privacy.html",
+    ] {
+        let content = std::fs::read_to_string(tmpl).unwrap();
+        assert!(
+            content.contains(":focus-visible"),
+            "{} must define visible keyboard focus rings",
+            tmpl
+        );
+    }
+
+    let profile_edit = std::fs::read_to_string("templates/profile_edit.html").unwrap();
+    assert!(profile_edit.contains("role=\"tablist\""));
+    assert!(profile_edit.contains("role=\"tab\""));
+    assert!(profile_edit.contains("aria-selected="));
+    assert!(profile_edit.contains("<label for=\"bio\">"));
+
+    let dashboard = std::fs::read_to_string("templates/dashboard.html").unwrap();
+    assert!(dashboard.contains("role=\"tablist\""));
+    assert!(dashboard.contains("role=\"dialog\""));
+    assert!(dashboard.contains("aria-modal=\"true\""));
+
+    let index = std::fs::read_to_string("templates/index.html").unwrap();
+    assert!(index.contains("aria-expanded=\"false\""));
+    assert!(index.contains("aria-controls=\"search-results\""));
+    assert!(index.contains("aria-label=\"Copy install command\""));
+}

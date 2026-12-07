@@ -3,7 +3,13 @@ storage/
 *.db
 .git/
 .gitignore
+.github/
 .env
 README.md
+LICENSE
 Dockerfile
 docker-compose*.yml
+tests/
+docs/node_modules/
+docs/build/
+docs/.docusaurus/

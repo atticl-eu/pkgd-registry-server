@@ -12,18 +12,15 @@ use crate::models::{
 };
 use crate::utils::split_package_name;
 
-/// Helper: check if authenticated user owns the package or is admin, and has channel:manage scope
-pub async fn check_package_ownership(
+/// Helper: check if authenticated user owns the package (or is an org maintainer/admin/owner or system admin).
+/// Does NOT check PAT scopes so callers can enforce the appropriate scope for their endpoint.
+pub async fn is_package_owner(
     state: &AppState,
     user: &AuthenticatedUser,
     package_name_or_id: &str,
-) -> Result<(), StatusCode> {
-    if !user.has_scope("channel:manage") {
-        return Err(StatusCode::FORBIDDEN);
-    }
-
+) -> Result<bool, StatusCode> {
     if user.is_admin() {
-        return Ok(());
+        return Ok(true);
     }
 
     let (namespace, pkg_name) = split_package_name(package_name_or_id);
@@ -39,7 +36,7 @@ pub async fn check_package_ownership(
 
         if let Some(oid) = org_id {
             if user.org_id == Some(oid) {
-                return Ok(());
+                return Ok(true);
             }
             let member_role: Option<String> = sqlx::query_scalar(
                 "SELECT role FROM organization_members WHERE org_id = $1 AND user_id = $2"
@@ -50,12 +47,11 @@ pub async fn check_package_ownership(
             .await
             .unwrap_or(None);
 
-            if let Some(role) = member_role {
-                if role == "owner" || role == "admin" || role == "maintainer" {
-                    return Ok(());
+            if let Some(role) = member_role
+                && (role == "owner" || role == "admin" || role == "maintainer") {
+                    return Ok(true);
                 }
-            }
-            return Err(StatusCode::FORBIDDEN);
+            return Ok(false);
         }
     }
 
@@ -71,11 +67,10 @@ pub async fn check_package_ownership(
         StatusCode::INTERNAL_SERVER_ERROR
     })?;
 
-    if let Some(owner_uid) = owner {
-        if owner_uid == user.id {
-            return Ok(());
+    if let Some(owner_uid) = owner
+        && owner_uid == user.id {
+            return Ok(true);
         }
-    }
 
     // Also check direct package name match if stored that way
     let owner_direct: Option<i64> = sqlx::query_scalar(
@@ -86,13 +81,29 @@ pub async fn check_package_ownership(
     .await
     .unwrap_or(None);
 
-    if let Some(owner_uid) = owner_direct {
-        if owner_uid == user.id {
-            return Ok(());
+    if let Some(owner_uid) = owner_direct
+        && owner_uid == user.id {
+            return Ok(true);
         }
+
+    Ok(false)
+}
+
+/// Helper: check if authenticated user owns the package or is admin, and has `channel:manage` scope.
+pub async fn check_package_ownership(
+    state: &AppState,
+    user: &AuthenticatedUser,
+    package_name_or_id: &str,
+) -> Result<(), StatusCode> {
+    if !user.has_scope("channel:manage") {
+        return Err(StatusCode::FORBIDDEN);
     }
 
-    Err(StatusCode::FORBIDDEN)
+    if is_package_owner(state, user, package_name_or_id).await? {
+        Ok(())
+    } else {
+        Err(StatusCode::FORBIDDEN)
+    }
 }
 
 /// GET /api/v1/packages/:pkg/channels
@@ -117,7 +128,7 @@ pub async fn list_package_channels_handler(
     })?;
 
     let is_owner_or_admin = match &user {
-        Some(u) => check_package_ownership(&state, u, &package).await.is_ok(),
+        Some(u) => is_package_owner(&state, u, &package).await.unwrap_or(false),
         None => false,
     };
 
@@ -518,7 +529,7 @@ pub async fn request_channel_access_handler(
     // Access rules:
     // 1. Return 404 if visibility == 'private' (unless user is already approved or owner)
     if channel.visibility == "private" {
-        let is_owner = check_package_ownership(&state, &user, &package).await.is_ok();
+        let is_owner = is_package_owner(&state, &user, &package).await.unwrap_or(false);
         if !is_owner {
             return Err(StatusCode::NOT_FOUND);
         }
@@ -673,8 +684,8 @@ pub async fn v1_packages_dispatcher(
     }
 
     // 7. "yank/{version}" (POST / DELETE)
-    if subpath.starts_with("yank/") {
-        let version = subpath["yank/".len()..].to_string();
+    if let Some(stripped) = subpath.strip_prefix("yank/") {
+        let version = stripped.to_string();
         if !version.is_empty() && !version.contains('/') {
             if method == axum::http::Method::POST {
                 let u = user.ok_or(StatusCode::UNAUTHORIZED)?;
@@ -730,12 +741,11 @@ pub async fn v1_packages_dispatcher(
     }
 
     // 12. "webhooks/{id}" (DELETE)
-    if subpath.starts_with("webhooks/") && method == axum::http::Method::DELETE {
-        if let Ok(webhook_id) = subpath["webhooks/".len()..].parse::<i64>() {
+    if subpath.starts_with("webhooks/") && method == axum::http::Method::DELETE
+        && let Ok(webhook_id) = subpath["webhooks/".len()..].parse::<i64>() {
             let u = user.ok_or(StatusCode::UNAUTHORIZED)?;
             return crate::handlers::package::delete_package_webhook_handler(State(state), u, package, webhook_id).await;
         }
-    }
 
     Err(StatusCode::NOT_FOUND)
 }

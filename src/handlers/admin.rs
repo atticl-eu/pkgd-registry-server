@@ -19,8 +19,12 @@ pub async fn toggle_safety_handler(
     user: AuthenticatedUser,
     Json(payload): Json<UpdateSafetyRequest>,
 ) -> Result<StatusCode, StatusCode> {
-    if user.tier != "staff" {
+    if !user.is_moderator_or_admin() || !user.has_scope("admin") {
         return Err(StatusCode::FORBIDDEN);
+    }
+
+    if !["safe", "unsure", "malware"].contains(&payload.safety_status.as_str()) {
+        return Err(StatusCode::BAD_REQUEST);
     }
 
     sqlx::query("UPDATE packages SET safety_status = $1 WHERE name = $2")
@@ -51,7 +55,7 @@ pub async fn toggle_suspension_handler(
     user: AuthenticatedUser,
     Json(payload): Json<UpdateSuspensionRequest>,
 ) -> Result<StatusCode, StatusCode> {
-    if user.tier != "staff" {
+    if !user.is_moderator_or_admin() || !user.has_scope("admin") {
         return Err(StatusCode::FORBIDDEN);
     }
 
@@ -83,12 +87,12 @@ pub async fn api_dashboard_handler(
     user: AuthenticatedUser,
     Query(params): Query<AdminPaginationParams>,
 ) -> Result<Json<PaginatedResponse<PackageDisplay>>, StatusCode> {
-    if user.tier != "staff" {
+    if !user.is_moderator_or_admin() || !user.has_scope("admin") {
         return Err(StatusCode::FORBIDDEN);
     }
 
-    let limit = params.limit.unwrap_or(10) as i64;
-    let page = params.page.unwrap_or(1);
+    let page = params.page.unwrap_or(1).max(1);
+    let limit = params.limit.unwrap_or(10).clamp(1, 100) as i64;
     let offset = ((page - 1) as i64) * limit;
     let search = params.q.unwrap_or_default();
     let search_pattern = format!("%{}%", search);
@@ -136,7 +140,7 @@ pub async fn api_dashboard_handler(
         items: packages,
         total,
         page,
-        total_pages: ((total as f64) / (limit as f64)).ceil() as u32,
+        total_pages: (((total as f64) / (limit as f64)).ceil() as u32).max(1),
     }))
 }
 
@@ -145,12 +149,12 @@ pub async fn api_list_users_handler(
     user: AuthenticatedUser,
     Query(params): Query<AdminPaginationParams>,
 ) -> Result<Json<PaginatedResponse<UserDisplay>>, StatusCode> {
-    if user.tier != "staff" {
+    if !user.is_moderator_or_admin() || !user.has_scope("admin") {
         return Err(StatusCode::FORBIDDEN);
     }
 
-    let limit = params.limit.unwrap_or(10) as i64;
-    let page = params.page.unwrap_or(1);
+    let page = params.page.unwrap_or(1).max(1);
+    let limit = params.limit.unwrap_or(10).clamp(1, 100) as i64;
     let offset = ((page - 1) as i64) * limit;
     let search = params.q.unwrap_or_default();
     let search_pattern = format!("%{}%", search);
@@ -181,7 +185,7 @@ pub async fn api_list_users_handler(
         items: users,
         total,
         page,
-        total_pages: ((total as f64) / (limit as f64)).ceil() as u32,
+        total_pages: (((total as f64) / (limit as f64)).ceil() as u32).max(1),
     }))
 }
 
@@ -190,7 +194,7 @@ pub async fn admin_delete_package_handler(
     user: AuthenticatedUser,
     Path(name): Path<String>,
 ) -> Result<impl IntoResponse, StatusCode> {
-    if user.tier != "staff" {
+    if !user.is_admin() || !user.has_scope("admin") {
         return Err(StatusCode::FORBIDDEN);
     }
 
@@ -202,6 +206,9 @@ pub async fn admin_delete_package_handler(
 
     let (namespace, pkg_name) = split_package_name(&name);
     tracing::debug!("Admin delete split: namespace='{}', pkg_name='{}'", namespace, pkg_name);
+
+    let pkg_lock = state.lock_package(&name).await;
+    let _guard = pkg_lock.lock().await;
 
     sqlx::query("DELETE FROM package_owners WHERE (package_name = $1 AND namespace = $2) OR package_name = $3")
         .bind(&pkg_name)
@@ -229,19 +236,42 @@ pub async fn admin_delete_package_handler(
     }
 
     let pkg_dir = format!("./storage/packages/{}/{}", namespace, pkg_name);
-    let path = std::path::Path::new(&pkg_dir);
-    if path.exists() {
-        if let Ok(canonical) = path.canonicalize() {
-            let storage_root = std::fs::canonicalize("./storage/packages")
-                .unwrap_or_else(|_| std::path::PathBuf::from("./storage/packages"));
-            if canonical.starts_with(&storage_root) {
-                std::fs::remove_dir_all(canonical).map_err(|e| {
-                    tracing::error!("File system error in admin_delete_package_handler (remove dir): {}", e);
-                    StatusCode::INTERNAL_SERVER_ERROR
-                })?;
-            }
-        }
+    {
+        let mut map = state.file_map.write().await;
+        let path_prefix = format!("{}/", pkg_dir);
+        let key_prefix = format!("{}/{}/", namespace, pkg_name);
+        map.retain(|k, v| !k.starts_with(&key_prefix) && !v.starts_with(&path_prefix) && v != &pkg_dir);
     }
+
+    let pkg_dir_clone = pkg_dir.clone();
+    tokio::task::spawn_blocking(move || -> Result<(), std::io::Error> {
+        let path = std::path::Path::new(&pkg_dir_clone);
+        if path.exists()
+            && let Ok(canonical) = path.canonicalize() {
+                let storage_root = std::fs::canonicalize("./storage/packages")
+                    .unwrap_or_else(|_| std::path::PathBuf::from("./storage/packages"));
+                if canonical.starts_with(&storage_root) {
+                    std::fs::remove_dir_all(canonical)?;
+                }
+            }
+        Ok(())
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .map_err(|e| {
+        tracing::error!("File system error in admin_delete_package_handler (remove dir): {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    record_audit_log(
+        state.db.clone(),
+        Some(user.id),
+        &user.username,
+        "package.admin_delete",
+        "package",
+        &name,
+        "",
+    );
 
     Ok((StatusCode::OK, "Package deleted successfully"))
 }
@@ -251,7 +281,7 @@ pub async fn upgrade_user_handler(
     user: AuthenticatedUser,
     Json(payload): Json<UpgradeRequest>,
 ) -> Result<StatusCode, StatusCode> {
-    if user.tier != "staff" {
+    if !user.is_admin() || !user.has_scope("admin") {
         return Err(StatusCode::FORBIDDEN);
     }
 
@@ -260,15 +290,30 @@ pub async fn upgrade_user_handler(
         return Err(StatusCode::BAD_REQUEST);
     }
 
-    sqlx::query("UPDATE users SET tier = $1 WHERE username = $2")
-        .bind(payload.tier)
-        .bind(payload.username)
+    sqlx::query(
+        "UPDATE users
+         SET tier = $1,
+             role = CASE WHEN $1 = 'staff' THEN 'admin' WHEN role = 'admin' THEN 'user' ELSE role END
+         WHERE username = $2"
+    )
+        .bind(&payload.tier)
+        .bind(&payload.username)
         .execute(&state.db)
         .await
         .map_err(|e| {
             tracing::error!("Database error in upgrade_user_handler: {}", e);
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
+
+    record_audit_log(
+        state.db.clone(),
+        Some(user.id),
+        &user.username,
+        "user.upgrade",
+        "user",
+        &payload.username,
+        format!("tier={}", payload.tier),
+    );
 
     Ok(StatusCode::OK)
 }
@@ -278,7 +323,7 @@ pub async fn toggle_verify_handler(
     user: AuthenticatedUser,
     Json(payload): Json<VerifyRequest>,
 ) -> Result<StatusCode, StatusCode> {
-    if user.tier != "staff" {
+    if !user.is_moderator_or_admin() || !user.has_scope("admin") {
         return Err(StatusCode::FORBIDDEN);
     }
 
@@ -300,7 +345,7 @@ pub async fn toggle_user_verify_handler(
     user: AuthenticatedUser,
     Json(payload): Json<UserVerifyRequest>,
 ) -> Result<StatusCode, StatusCode> {
-    if user.tier != "staff" {
+    if !user.is_moderator_or_admin() || !user.has_scope("admin") {
         return Err(StatusCode::FORBIDDEN);
     }
 
@@ -409,7 +454,12 @@ pub async fn admin_role_handler(
         return Err(StatusCode::BAD_REQUEST);
     }
 
-    let result = sqlx::query("UPDATE users SET role = $1 WHERE username = $2")
+    let result = sqlx::query(
+        "UPDATE users
+         SET role = $1,
+             tier = CASE WHEN $1 = 'admin' THEN 'staff' WHEN tier = 'staff' THEN 'member' ELSE tier END
+         WHERE username = $2"
+    )
         .bind(&role)
         .bind(&username)
         .execute(&state.db)
@@ -540,18 +590,108 @@ pub async fn admin_delete_org_handler(
         return Err(StatusCode::FORBIDDEN);
     }
 
-    let res = sqlx::query("DELETE FROM organizations WHERE LOWER(name) = LOWER($1)")
-        .bind(&name)
-        .execute(&state.db)
+    let org_row: Option<(i64, String)> = sqlx::query_as(
+        "SELECT id, name FROM organizations WHERE LOWER(name) = LOWER($1)"
+    )
+    .bind(&name)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|e| {
+        tracing::error!("Failed to lookup org for deletion: {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    let (org_id, org_name) = org_row.ok_or(StatusCode::NOT_FOUND)?;
+    let org_ns = format!("@{}", org_name);
+
+    let mut tx = state.db.begin().await.map_err(|e| {
+        tracing::error!("Failed to begin tx for org deletion: {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    let org_packages: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM packages WHERE LOWER(namespace) = LOWER($1)"
+    )
+    .bind(&org_ns)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|e| {
+        tracing::error!("Failed to fetch org packages during org deletion: {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    for pkg_name in &org_packages {
+        let _ = sqlx::query("DELETE FROM package_yanks WHERE package_name = $1")
+            .bind(pkg_name)
+            .execute(&mut *tx)
+            .await;
+        let _ = sqlx::query("DELETE FROM webhooks WHERE package_id = $1")
+            .bind(pkg_name)
+            .execute(&mut *tx)
+            .await;
+    }
+
+    sqlx::query("DELETE FROM package_owners WHERE org_id = $1 OR LOWER(namespace) = LOWER($2)")
+        .bind(org_id)
+        .bind(&org_ns)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| {
+            tracing::error!("Failed to delete org package_owners: {}", e);
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+
+    sqlx::query("DELETE FROM packages WHERE LOWER(namespace) = LOWER($1)")
+        .bind(&org_ns)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| {
+            tracing::error!("Failed to delete org packages: {}", e);
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+
+    sqlx::query("DELETE FROM organizations WHERE id = $1")
+        .bind(org_id)
+        .execute(&mut *tx)
         .await
         .map_err(|e| {
             tracing::error!("Failed to delete org: {}", e);
             StatusCode::INTERNAL_SERVER_ERROR
         })?;
 
-    if res.rows_affected() == 0 {
-        return Err(StatusCode::NOT_FOUND);
+    tx.commit().await.map_err(|e| {
+        tracing::error!("Failed to commit org deletion tx: {}", e);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+
+    {
+        let mut index = state.package_index.write().await;
+        for pkg_name in &org_packages {
+            index.remove(pkg_name);
+        }
     }
+
+    let org_dir = format!("./storage/packages/{}", org_ns);
+    {
+        let mut map = state.file_map.write().await;
+        let prefix = format!("{}/", org_dir);
+        map.retain(|_, v| !v.starts_with(&prefix) && v != &org_dir);
+    }
+
+    tokio::task::spawn_blocking(move || {
+        let path = std::path::Path::new(&org_dir);
+        if path.exists()
+            && let Ok(canonical) = path.canonicalize() {
+                let storage_root = std::fs::canonicalize("./storage/packages")
+                    .unwrap_or_else(|_| std::path::PathBuf::from("./storage/packages"));
+                if canonical.starts_with(&storage_root)
+                    && let Err(e) = std::fs::remove_dir_all(&canonical) {
+                        tracing::error!("Failed to remove org storage dir {:?}: {}", canonical, e);
+                    }
+            }
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     record_audit_log(
         state.db.clone(),
@@ -559,8 +699,8 @@ pub async fn admin_delete_org_handler(
         &user.username,
         "org.delete",
         "organization",
-        &name,
-        "",
+        &org_name,
+        format!("removed_packages={}", org_packages.len()),
     );
 
     Ok(StatusCode::OK)

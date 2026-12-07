@@ -32,16 +32,18 @@
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400,0..1,0" rel="stylesheet" />
     <style>
-        :root { --atticl-purple: #8F5BFD; --atticl-black: #000; --atticl-gray: #121212; --atticl-border: #333; --atticl-white: #FFF; --atticl-text-muted: #A0A0A0;}
+        :root { --atticl-purple: #8F5BFD; --atticl-black: #000; --atticl-gray: #121212; --atticl-border: #333; --atticl-white: #FFF; --atticl-text-muted: #A0A0A0; --danger-text: #FCA5A5; --success-text: #6EE7B7; --warning-text: #FCD34D; }
+        * { box-sizing: border-box; }
+        a:focus-visible, button:focus-visible { outline: 2px solid var(--atticl-purple); outline-offset: 2px; border-radius: 4px; }
         .material-symbols-rounded { font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20; vertical-align: middle; line-height: 1; user-select: none; }
         .material-symbols-rounded.filled { font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 20; }
         body { font-family: 'Poppins', sans-serif; max-width: 900px; margin: 0 auto; padding: 20px; background-color: var(--atticl-black); color: var(--atticl-white); }
         
-        nav { display: flex; justify-content: space-between; align-items: center; padding: 20px 0; border-bottom: 1px solid var(--atticl-border); margin-bottom: 40px; }
+        nav { display: flex; justify-content: space-between; align-items: center; padding: 20px 0; border-bottom: 1px solid var(--atticl-border); margin-bottom: 40px; flex-wrap: wrap; gap: 12px; }
         .logo { font-size: 1.5rem; font-weight: 600; color: var(--atticl-purple); text-decoration: none; display: flex; align-items: center; gap: 8px; }
-        .nav-links { display: flex; gap: 20px; align-items: center; }
-        .nav-links a { color: var(--atticl-white); text-decoration: none; font-weight: 600; transition: color 0.2s; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-        .nav-links a:hover { color: var(--atticl-purple); }
+        .nav-links { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+        .nav-links a, .nav-links .nav-btn { color: var(--atticl-white); text-decoration: none; font-weight: 600; transition: color 0.2s; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; background: none; border: none; padding: 0; font-family: inherit; font-size: 0.95rem; }
+        .nav-links a:hover, .nav-links .nav-btn:hover { color: var(--atticl-purple); }
         .nav-links .primary-btn { background-color: var(--atticl-purple); padding: 8px 16px; border-radius: 5px; }
 
         .profile-header { display: flex; gap: 40px; align-items: center; margin-bottom: 40px; background: var(--atticl-gray); padding: 40px; border-radius: 12px; border: 1px solid var(--atticl-border); position: relative; overflow: hidden; }
@@ -147,7 +149,7 @@
                     <span class="role-pill">{{ role }}</span>
                 {% endif %}
                 {% if is_suspended %}
-                    <span class="badge" style="background: rgba(255, 0, 0, 0.15); color: #ff0000; border-color: rgba(255, 0, 0, 0.3);">Suspended</span>
+                    <span class="badge" style="background: rgba(239, 68, 68, 0.16); color: var(--danger-text); border-color: rgba(239, 68, 68, 0.45);">Suspended</span>
                 {% endif %}
             </h1>
 
@@ -185,13 +187,13 @@
             
             <div class="social-links">
                 {% if github_url %}
-                    <a href="{{ github_url }}" target="_blank"><span class="material-symbols-rounded">link</span> GitHub</a>
+                    <a href="{{ github_url }}" target="_blank" rel="noopener noreferrer"><span class="material-symbols-rounded" aria-hidden="true">link</span> GitHub</a>
                 {% endif %}
                 {% if twitter_url %}
-                    <a href="{{ twitter_url }}" target="_blank"><span class="material-symbols-rounded">link</span> Twitter</a>
+                    <a href="{{ twitter_url }}" target="_blank" rel="noopener noreferrer"><span class="material-symbols-rounded" aria-hidden="true">link</span> Twitter</a>
                 {% endif %}
                 {% if website_url %}
-                    <a href="{{ website_url }}" target="_blank"><span class="material-symbols-rounded">language</span> Website</a>
+                    <a href="{{ website_url }}" target="_blank" rel="noopener noreferrer"><span class="material-symbols-rounded" aria-hidden="true">language</span> Website</a>
                 {% endif %}
             </div>
         </div>
@@ -249,11 +251,11 @@
                         {% endif %}
 
                         {% if pkg.safety_status == "safe" %}
-                            <span class="material-symbols-rounded filled" style="color: #00ff00; font-size: 18px; vertical-align: middle;" title="Safe (Malware scan passed)">check_circle</span>
+                            <span class="material-symbols-rounded filled" style="color: var(--success-text); font-size: 18px; vertical-align: middle;" title="Safe (Malware scan passed)" aria-hidden="true">check_circle</span>
                         {% elif pkg.safety_status == "unsure" %}
-                            <span class="material-symbols-rounded" style="color: #ffaa00; font-size: 18px; vertical-align: middle;" title="Unsure (Manual review needed)">warning</span>
+                            <span class="material-symbols-rounded" style="color: var(--warning-text); font-size: 18px; vertical-align: middle;" title="Unsure (Manual review needed)" aria-hidden="true">warning</span>
                         {% elif pkg.safety_status == "malware" %}
-                            <span class="material-symbols-rounded" style="color: #ff0000; font-size: 18px; vertical-align: middle;" title="Blocked (Malware detected)">block</span>
+                            <span class="material-symbols-rounded" style="color: var(--danger-text); font-size: 18px; vertical-align: middle;" title="Blocked (Malware detected)" aria-hidden="true">block</span>
                         {% endif %}
                     </span>
                     <div class="package-meta">
@@ -276,6 +278,7 @@
     <footer>
         <p style="margin: 0 0 8px 0;">&copy; 2026 pkgd Registry</p>
         <a href="/">Home</a>
+        <a href="/docs/">Documentation</a>
         <a href="/tos">Terms of Service</a>
         <a href="/privacy">Privacy Policy</a>
     </footer>
@@ -285,15 +288,40 @@
         const token = localStorage.getItem('pkgd_token');
         const authNav = document.getElementById('auth-nav');
 
+        function createNavLink(href, iconName, text, color) {
+            const a = document.createElement('a');
+            a.href = href;
+            if (color) a.style.color = color;
+            const ic = document.createElement('span');
+            ic.className = 'material-symbols-rounded';
+            ic.style.fontSize = '18px';
+            ic.setAttribute('aria-hidden', 'true');
+            ic.textContent = iconName;
+            a.appendChild(ic);
+            a.appendChild(document.createTextNode(' ' + text));
+            return a;
+        }
+
         function renderAuthNav(isStaff) {
-            const staffLink = isStaff
-                ? `<a href="/dashboard" style="color: var(--atticl-purple);"><span class="material-symbols-rounded" style="font-size: 18px;">dashboard</span> Staff Dashboard</a>`
-                : '';
-            authNav.innerHTML = `
-                ${staffLink}
-                <a href="/users/${encodeURIComponent(username)}"><span class="material-symbols-rounded" style="font-size: 18px;">account_circle</span> My Profile</a>
-                <a onclick="logout()" style="cursor: pointer;"><span class="material-symbols-rounded" style="font-size: 18px;">logout</span> Logout</a>
-            `;
+            authNav.innerHTML = '';
+            authNav.appendChild(createNavLink('/docs/', 'menu_book', 'Docs'));
+            if (isStaff) {
+                authNav.appendChild(createNavLink('/dashboard', 'dashboard', 'Staff Dashboard', 'var(--atticl-purple)'));
+            }
+            authNav.appendChild(createNavLink(`/users/${encodeURIComponent(username)}`, 'account_circle', 'My Profile'));
+
+            const logoutBtn = document.createElement('button');
+            logoutBtn.type = 'button';
+            logoutBtn.className = 'nav-btn';
+            const logoutIcon = document.createElement('span');
+            logoutIcon.className = 'material-symbols-rounded';
+            logoutIcon.style.fontSize = '18px';
+            logoutIcon.setAttribute('aria-hidden', 'true');
+            logoutIcon.textContent = 'logout';
+            logoutBtn.appendChild(logoutIcon);
+            logoutBtn.appendChild(document.createTextNode(' Logout'));
+            logoutBtn.addEventListener('click', logout);
+            authNav.appendChild(logoutBtn);
         }
 
         if (username) {
@@ -310,17 +338,34 @@
                     .catch(() => {});
             }
             
-            if (username === "{{ username }}") {
+            const pageUsername = {{ username | json_encode | safe }};
+            if (username === pageUsername) {
                 document.getElementById('edit-profile-btn').style.display = 'flex';
             }
         } else {
-            authNav.innerHTML = `
-                <a href="/login">Login</a>
-                <a href="/register" class="primary-btn">Register</a>
-            `;
+            authNav.innerHTML = '';
+            authNav.appendChild(createNavLink('/docs/', 'menu_book', 'Docs'));
+            const loginLink = document.createElement('a');
+            loginLink.href = '/login';
+            loginLink.textContent = 'Login';
+            const regLink = document.createElement('a');
+            regLink.href = '/register';
+            regLink.className = 'primary-btn';
+            regLink.textContent = 'Register';
+            authNav.appendChild(loginLink);
+            authNav.appendChild(regLink);
         }
 
-        function logout() {
+        async function logout() {
+            const tok = localStorage.getItem('pkgd_token');
+            if (tok) {
+                try {
+                    await fetch('/api/logout', {
+                        method: 'POST',
+                        headers: { 'Authorization': `Bearer ${tok}` }
+                    });
+                } catch (_) {}
+            }
             localStorage.removeItem('pkgd_token');
             localStorage.removeItem('pkgd_username');
             localStorage.removeItem('pkgd_is_staff');

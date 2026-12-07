@@ -335,6 +335,7 @@ pub async fn update_org_handler(
     user: AuthenticatedUser,
     Json(payload): Json<UpdateOrgRequest>,
 ) -> impl IntoResponse {
+    #[allow(clippy::type_complexity)]
     let org_row: Option<(i64, String, String, String, Option<String>, Option<String>, bool, chrono::NaiveDateTime)> = sqlx::query_as(
         "SELECT id, name, display_name, bio, avatar_url, website_url, is_verified, created_at FROM organizations WHERE LOWER(name) = LOWER($1)"
     )
@@ -762,7 +763,7 @@ pub async fn create_org_token_handler(
     let raw_token = format!("pkgd_org_{}", random_str);
     let token_prefix = raw_token[..13].to_string(); // e.g. "pkgd_org_a1b2"
     let token_hash = crate::utils::hash_token(&raw_token);
-    let id = format!("{:x}", md5::compute(format!("{}:{}", org_id, random_str)));
+    let id = crate::utils::generate_token_id();
 
     let valid_scopes = if payload.scopes.is_empty() {
         vec!["publish".to_string()]
@@ -932,8 +933,8 @@ pub async fn create_org_webhook_handler(
     }
 
     let url = payload.url.trim().to_string();
-    if !url.starts_with("https://") && !url.starts_with("http://") {
-        return (StatusCode::BAD_REQUEST, "Webhook URL must start with http:// or https://").into_response();
+    if let Err(msg) = crate::utils::validate_webhook_url(&url).await {
+        return (StatusCode::BAD_REQUEST, msg).into_response();
     }
 
     let valid_events: Vec<String> = if payload.events.is_empty() {

@@ -54,6 +54,40 @@ if ! curl -sfL "$DOWNLOAD_URL" -o "$TAR_FILE"; then
     exit 1
 fi
 
+CHECKSUM_URL="${DOWNLOAD_URL}.sha256"
+CHECKSUM_FILE="$TMP_DIR/binary.tar.gz.sha256"
+echo "=> Verifying SHA-256 checksum..."
+if curl -sfL "$CHECKSUM_URL" -o "$CHECKSUM_FILE"; then
+    EXPECTED_HASH=$(awk '{print $1}' "$CHECKSUM_FILE" | tr -d '\r\n')
+    if command -v sha256sum >/dev/null 2>&1; then
+        ACTUAL_HASH=$(sha256sum "$TAR_FILE" | awk '{print $1}')
+    elif command -v shasum >/dev/null 2>&1; then
+        ACTUAL_HASH=$(shasum -a 256 "$TAR_FILE" | awk '{print $1}')
+    else
+        echo "Error: Neither sha256sum nor shasum is installed; cannot verify download integrity."
+        rm -rf "$TMP_DIR"
+        exit 1
+    fi
+
+    if [ -z "$EXPECTED_HASH" ] || [ "$ACTUAL_HASH" != "$EXPECTED_HASH" ]; then
+        echo "Error: SHA-256 checksum verification failed!"
+        echo "  Expected: $EXPECTED_HASH"
+        echo "  Actual:   $ACTUAL_HASH"
+        rm -rf "$TMP_DIR"
+        exit 1
+    fi
+    echo "=> Checksum verified ($ACTUAL_HASH)"
+else
+    if [ "${PKGD_ALLOW_UNVERIFIED:-0}" = "1" ]; then
+        echo "WARNING: Checksum file ($CHECKSUM_URL) not found. Continuing because PKGD_ALLOW_UNVERIFIED=1 is set."
+    else
+        echo "Error: Could not download SHA-256 checksum file from $CHECKSUM_URL."
+        echo "Set PKGD_ALLOW_UNVERIFIED=1 to bypass checksum verification at your own risk."
+        rm -rf "$TMP_DIR"
+        exit 1
+    fi
+fi
+
 tar -xzf "$TAR_FILE" -C "$TMP_DIR"
 
 INSTALL_DIR="$HOME/.local/bin"
